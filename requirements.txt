@@ -1,0 +1,7 @@
+# Initial dependencies; verify and pin versions during implementation.
+numpy
+pandas
+scikit-learn
+matplotlib
+seaborn
+PyYAML

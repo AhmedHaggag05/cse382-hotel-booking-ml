@@ -1,0 +1,18 @@
+# Starter settings. main.py does not load this file yet.
+project:
+  name: cse382-hotel-booking-ml
+
+paths:
+  raw_data: data/raw/H2.csv
+  figures: outputs/figures
+  tables: outputs/tables
+  reports: reports
+  artifacts: artifacts
+
+random_seed: 42
+
+targets:
+  regression: ADR
+  classification: IsCanceled
+
+# Agree on feature eligibility, prediction timing, and split strategy before training.
