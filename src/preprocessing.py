@@ -246,3 +246,21 @@ X_clustering = df[Configuration['clustering']['raw']]
 print(Xr_train.shape, Xr_test.shape)
 print(Xclassification_train.shape, Xclassification_test.shape)
 print(X_clustering.shape)
+
+"""Common Feature Engineering for all 3 models"""
+
+def engineer_features(X):
+    X = X.copy()
+    if {'StaysInWeekendNights', 'StaysInWeekNights'} <= set(X.columns):
+        X['TotalNights'] = X['StaysInWeekendNights'] + X['StaysInWeekNights']
+    if {'Adults', 'Children', 'Babies'} <= set(X.columns):
+        X['TotalGuests'] = X['Adults'] + X['Children'].fillna(0) + X['Babies']
+    if {'ArrivalDateYear', 'ArrivalDateMonth', 'ArrivalDateDayOfMonth'} <= set(X.columns):
+        d = pd.to_datetime(X['ArrivalDateYear'].astype(str) + ' ' + X['ArrivalDateMonth'] + ' '
+                           + X['ArrivalDateDayOfMonth'].astype(str), format='%Y %B %d')
+        X['ArrivalDayOfWeek'] = d.dt.day_name()
+    if 'Company' in X.columns:
+        X['HasCompany'] = X['Company'].notna().astype(int)   # 94% null -> keep only "has company?"
+    if 'Agent' in X.columns:
+        X['Agent'] = X['Agent'].fillna('None').astype(str)    # ID treated as a category
+    return X
