@@ -79,3 +79,109 @@ print(df.info())
 #print(df['Children'].mode([0])) #Fill with mode
 #df['Children'] = df['Children'].fillna(df['Children'].mode()[0]) Done in pipelining
 print(df.info())
+
+# Fix data types
+#df['Children'] = df['Children'].astype(int)
+#df['Agent'] = df['Agent'].astype(int)
+#df['Company'] = df['Company'].astype(int)
+df['ReservationStatusDate'] = pd.to_datetime(df['ReservationStatusDate'])
+
+"""# **Removing Duplicates**"""
+
+pd.set_option('display.max_columns', None)
+# How many duplicated rows
+print(df.duplicated().sum())
+
+# Show the duplicated rows
+print(df[df.duplicated()])
+
+print(df.shape)
+df = df.drop_duplicates()
+print(df.shape)
+
+print(df.info())
+
+import pandas as pd
+import matplotlib
+
+matplotlib.use("Agg")  # Save plots without opening GUI windows.
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+FIGURES_DIR = ROOT / "outputs" / "figures"
+FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def save_plot(filename):
+    """Save the current figure and release it before creating the next plot."""
+    fig = plt.gcf()
+    path = FIGURES_DIR / filename
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved plot: {path}")
+
+
+months = ['January','February','March','April','May','June','July',
+          'August','September','October','November','December']
+
+skew_vals = df.skew(numeric_only=True)
+skewed_cols = skew_vals[skew_vals.abs() > 0.5]
+print(skewed_cols)
+
+# 1. Canceled vs not canceled
+sns.countplot(x='IsCanceled', data=df)
+plt.title('Canceled vs Not Canceled')
+save_plot("01_canceled_vs_not_canceled.png")
+
+# 2. ADR distribution
+sns.histplot(df['ADR'], bins=60, kde=True)
+plt.title('ADR Distribution')
+save_plot("02_adr_distribution.png")
+
+# 3. Numeric columns histograms
+df.select_dtypes('number').hist(figsize=(16, 12), bins=30)
+plt.tight_layout()
+save_plot("03_numeric_histograms.png")
+
+# 4. Outliers
+fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+for ax, col in zip(axes, ['ADR', 'LeadTime', 'StaysInWeekNights']):
+    sns.boxplot(y=df[col], ax=ax)
+    ax.set_title(col)
+plt.tight_layout()
+save_plot("04_outliers.png")
+
+# 5. Cancellation rate by deposit type
+df.groupby('DepositType')['IsCanceled'].mean().plot(kind='bar')
+plt.title('Cancellation Rate by Deposit Type')
+save_plot("05_cancellation_rate_by_deposit_type.png")
+
+# 6. Average ADR by month
+sns.barplot(x='ArrivalDateMonth', y='ADR', data=df, order=months)
+plt.xticks(rotation=45)
+plt.title('Average ADR by Month')
+plt.tight_layout()
+save_plot("06_average_adr_by_month.png")
+
+# 7. Cancellation rate by month
+sns.barplot(x='ArrivalDateMonth', y='IsCanceled', data=df, order=months)
+plt.xticks(rotation=45)
+plt.title('Cancellation Rate by Month')
+plt.tight_layout()
+save_plot("07_cancellation_rate_by_month.png")
+
+# 8. Lead time vs cancellation
+sns.boxplot(x='IsCanceled', y='LeadTime', data=df)
+plt.title('Lead Time vs Cancellation')
+save_plot("08_lead_time_vs_cancellation.png")
+
+# 9. Top 10 countries
+df['Country'].value_counts().head(10).plot(kind='bar')
+plt.title('Top 10 Countries')
+save_plot("09_top_10_countries.png")
+
+# 10. Correlation heatmap
+plt.figure(figsize=(12, 9))
+sns.heatmap(df.corr(numeric_only=True), cmap='coolwarm', center=0)
+plt.title('Correlation Heatmap')
+save_plot("10_correlation_heatmap.png")
