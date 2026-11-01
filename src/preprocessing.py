@@ -185,3 +185,64 @@ plt.figure(figsize=(12, 9))
 sns.heatmap(df.corr(numeric_only=True), cmap='coolwarm', center=0)
 plt.title('Correlation Heatmap')
 save_plot("10_correlation_heatmap.png")
+
+"""# **SPLITTING TO TEST DATA + PIPELINING**
+
+# **Splitting + Beginning of Pipelining for the 3 models : Regression ,Classification ,Clustering**
+"""
+
+from sklearn.model_selection import train_test_split
+
+#
+BASE = ['LeadTime', 'ArrivalDateYear', 'ArrivalDateMonth', 'ArrivalDateWeekNumber', 'ArrivalDateDayOfMonth',
+        'StaysInWeekendNights', 'StaysInWeekNights', 'Adults', 'Children', 'Babies', 'Meal', 'Country',
+        'MarketSegment', 'DistributionChannel', 'IsRepeatedGuest', 'PreviousCancellations',
+        'PreviousBookingsNotCanceled', 'ReservedRoomType', 'DepositType', 'Agent', 'Company', 'CustomerType']
+Configuration = {} #for base starter for all the models
+
+Configuration['regression'] = dict(
+    raw=BASE,
+    num_log=['LeadTime', 'TotalNights', 'StaysInWeekendNights', 'StaysInWeekNights',
+             'PreviousCancellations', 'PreviousBookingsNotCanceled'],
+    num_plain=['ArrivalDateYear', 'ArrivalDateWeekNumber', 'Adults', 'Children', 'Babies', 'TotalGuests'],
+    binary=['IsRepeatedGuest', 'HasCompany'],
+    category_low=['Meal', 'MarketSegment', 'DistributionChannel', 'ReservedRoomType', 'DepositType',
+             'CustomerType', 'ArrivalDateMonth', 'ArrivalDayOfWeek'],
+    category_high=['Country', 'Agent'])
+
+Configuration['classification'] = dict(Configuration['regression'])
+Configuration['classification']['raw'] = BASE + ['ADR']
+Configuration['classification']['num_log'] = Configuration['regression']['num_log'] + ['ADR']
+
+Configuration['clustering'] = dict(
+    raw=BASE + ['ADR'],
+    num_log=['LeadTime', 'TotalNights', 'ADR'],
+    num_plain=['Adults', 'Children', 'Babies'],
+    binary=['IsRepeatedGuest', 'HasCompany'],
+    category_low=['MarketSegment', 'DistributionChannel', 'CustomerType', 'Meal'],
+    category_high=[])
+
+"""Regression Model Split"""
+
+df_reg = df[df['ADR'] > 0] #the df for regression must remove the columns that has ADR = 0 because it is the Regression main Focus to get the amount of ADR so if ADR = 0 (this is for particular cases only and not valid in regression) (in classification and clustering to make class it is the best) this may confuse the model
+X_reg, y_reg = df_reg[Configuration['regression']['raw']], df_reg['ADR']
+Xr_train, Xr_test, yr_train, yr_test = train_test_split(
+    X_reg, y_reg, test_size=0.2, random_state=42)
+
+"""Classification Model Split"""
+
+X_classification, y_classification = df[Configuration['classification']['raw']], df['IsCanceled']
+Xclassification_train, Xclassification_test, yclassification_train, yclassification_test = train_test_split(
+    X_classification, y_classification, test_size=0.2, random_state=42, stratify=y_classification)
+
+"""Clustering Model (No Split & No Target)
+
+"""
+
+X_clustering = df[Configuration['clustering']['raw']]
+
+"""get shapes of all"""
+
+print(Xr_train.shape, Xr_test.shape)
+print(Xclassification_train.shape, Xclassification_test.shape)
+print(X_clustering.shape)
