@@ -264,3 +264,56 @@ def engineer_features(X):
     if 'Agent' in X.columns:
         X['Agent'] = X['Agent'].fillna('None').astype(str)    # ID treated as a category
     return X
+
+
+
+"""#**Pipelining For Models**
+
+Regression Pipelining
+"""
+
+def make_regression_pipeline(model, scale=True):
+    c = Configuration['regression']
+    prep = ColumnTransformer([
+        ('num_log',   num_block(True, scale),  c['num_log']),
+        ('num_plain', num_block(False, scale), c['num_plain']),
+        ('binary',    'passthrough',           c['binary']),
+        ('cat_low',   cat_block(False),        c['cat_low']),
+        ('cat_high',  cat_block(True),         c['cat_high']),
+    ], remainder='drop')
+
+    pipe = Pipeline([('features', FunctionTransformer(engineer_features)),
+                     ('prep', prep),
+                     ('model', model)])
+    return TransformedTargetRegressor(regressor=pipe, func=np.log1p, inverse_func=np.expm1)
+
+"""Classification Pipelining"""
+
+def make_classification_pipeline(model, scale=True):
+    c = Configuration['classification']
+    prep = ColumnTransformer([
+        ('num_log',   num_block(True, scale),  c['num_log']),
+        ('num_plain', num_block(False, scale), c['num_plain']),
+        ('binary',    'passthrough',           c['binary']),
+        ('cat_low',   cat_block(False),        c['cat_low']),
+        ('cat_high',  cat_block(True),         c['cat_high']),
+    ], remainder='drop')
+
+    return Pipeline([('features', FunctionTransformer(engineer_features)),
+                     ('prep', prep),
+                     ('model', model)])
+
+"""Clustering Pipelining"""
+
+def make_clustering_pipeline(model):
+    c = Configuration['clustering']
+    prep = ColumnTransformer([
+        ('num_log',   num_block(True, True),   c['num_log']),
+        ('num_plain', num_block(False, True),  c['num_plain']),
+        ('binary',    'passthrough',           c['binary']),
+        ('cat',       cat_block(False),        c['cat_low']),
+    ], remainder='drop')
+
+    return Pipeline([('features', FunctionTransformer(engineer_features)),
+                     ('prep', prep),
+                     ('model', model)])
