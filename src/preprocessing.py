@@ -1,109 +1,6 @@
-# **GENERAL CLEANING FOR ALL MODELS**
-import numpy as np
-import pandas as pd
-from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
-from sklearn.impute import SimpleImputer
-from sklearn.pipeline import Pipeline
-
-from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
-
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-df = pd.read_csv(ROOT / "data" / "raw" / "H2.csv")
-
-print(df.head())
-print(df.shape)
-pd.set_option('display.max_columns', None)
-print(df.describe(include='all').T)
-print(df.info())
-print(df['Company'].isnull().sum())
-print((df['Company'] == 'NULL').count())
-print((df['Company'].isnull()).sum())
-
-"""# **Stripping Strings**"""
-
-"""The columns are not alligned so str.strip() function that removes white spaces is used to only show who contains NULL as Text"""
-print((df['Company'].str.strip() == "NULL").sum())
-"""We have to trim the extra spaces"""
-"""White Spaces Are in objects and strings only so loop over columns and check if they have extra spaces after stripping"""
-for c in df.columns:
-    if df[c].dtype == 'object' or str(df[c].dtype) in ('str', 'string'):
-        if (df[c] != df[c].str.strip()).any():
-            print(c)
-
-"""
-Columns to delete in it white spaces
--Meal
--Country
--ReservedRoomType
--AssignedRoomType
--DepositType
--Agent
--Company
-"""
-
-"""Begin Stripping for those columns"""
-
-cols = ['Meal', 'Country', 'ReservedRoomType',
-        'AssignedRoomType', 'DepositType', 'Agent', 'Company']
-
-for c in cols:
-    df[c] = df[c].str.strip()
-
-""" 'NULL             ' """
-print((df['Company'] == "NULL").sum())
-print(df['Company'].unique()[:50]) #To see that there is no white spaces in all values of this column
-print(df.duplicated().sum())
-
-print(df.info())
-print(df.describe())
-
-"""# **Replace Nulls as text with actual NaN**"""
-
-df = df.replace('NULL', np.nan) #Make the Nulls to be actual nulls in the dataset
-
-print(df['Company'].isnull().sum())
-
-print(df.info())
-
-#df[['Company', 'Agent']] = df[['Company', 'Agent']].fillna(0)
-
-print(df.info())
-
-#print(df['Country'].mode()[0]) Done in pipelining
-
-#df['Country'] = df['Country'].fillna(df['Country'].mode()[0]) #fILLCountry Nulls with the most repeated value as it is categorical Will be done in pipelining
-
-#print(df['Country'].mode()[0]) Done in Pipelining
-
-print(df.info())
-
-#print(df['Children'].mode([0])) #Fill with mode
-#df['Children'] = df['Children'].fillna(df['Children'].mode()[0]) Done in pipelining
-print(df.info())
-
-# Fix data types
-#df['Children'] = df['Children'].astype(int)
-#df['Agent'] = df['Agent'].astype(int)
-#df['Company'] = df['Company'].astype(int)
-df['ReservationStatusDate'] = pd.to_datetime(df['ReservationStatusDate'])
-
-"""# **Removing Duplicates**"""
-
-pd.set_option('display.max_columns', None)
-# How many duplicated rows
-print(df.duplicated().sum())
-
-# Show the duplicated rows
-print(df[df.duplicated()])
-
-print(df.shape)
-df = df.drop_duplicates()
-print(df.shape)
-
-print(df.info())
-
+import numpy as np
 import pandas as pd
 import matplotlib
 
@@ -111,92 +8,194 @@ matplotlib.use("Agg")  # Save plots without opening GUI windows.
 import matplotlib.pyplot as plt
 import seaborn as sns
 
+from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
+from sklearn.impute import SimpleImputer
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
+
+ROOT = Path(__file__).resolve().parent.parent
 FIGURES_DIR = ROOT / "outputs" / "figures"
-FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# **GENERAL CLEANING FOR ALL MODELS**
+def load_clean_data():
+    df = pd.read_csv(ROOT / "data" / "raw" / "H2.csv")
+
+    # print(df.head())
+    # print(df.shape)
+    # pd.set_option('display.max_columns', None)
+    # print(df.describe(include='all').T)
+    # print(df.info())
+    # print(df['Company'].isnull().sum())
+    # print((df['Company'] == 'NULL').count())
+    # print((df['Company'].isnull()).sum())
+
+    # **Stripping Strings**
+
+    # The columns are not alligned so str.strip() function that removes white spaces is used to only show who contains NULL as Text
+    # print((df['Company'].str.strip() == "NULL").sum())
+    # We have to trim the extra spaces
+    # White Spaces Are in objects and strings only so loop over columns and check if they have extra spaces after stripping
+    # for c in df.columns:
+    #     if df[c].dtype == 'object' or str(df[c].dtype) in ('str', 'string'):
+    #         if (df[c] != df[c].str.strip()).any():
+    #             print(c)
+
+    # Columns to delete in it white spaces
+    # -Meal
+    # -Country
+    # -ReservedRoomType
+    # -AssignedRoomType
+    # -DepositType
+    # -Agent
+    # -Company
+
+    # Begin Stripping for those columns
+
+    cols = ['Meal', 'Country', 'ReservedRoomType',
+            'AssignedRoomType', 'DepositType', 'Agent', 'Company']
+
+    for c in cols:
+        df[c] = df[c].str.strip()
+
+    # 'NULL             '
+    # print((df['Company'] == "NULL").sum())
+    # print(df['Company'].unique()[:50]) #To see that there is no white spaces in all values of this column
+    # print(df.duplicated().sum())
+
+    # print(df.info())
+    # print(df.describe())
+
+    # **Replace Nulls as text with actual NaN**
+
+    df = df.replace('NULL', np.nan) #Make the Nulls to be actual nulls in the dataset
+
+    # print(df['Company'].isnull().sum())
+
+    # print(df.info())
+
+    #df[['Company', 'Agent']] = df[['Company', 'Agent']].fillna(0)
+
+    # print(df.info())
+
+    #print(df['Country'].mode()[0]) Done in pipelining
+
+    #df['Country'] = df['Country'].fillna(df['Country'].mode()[0]) #fILLCountry Nulls with the most repeated value as it is categorical Will be done in pipelining
+
+    #print(df['Country'].mode()[0]) Done in Pipelining
+
+    # print(df.info())
+
+    #print(df['Children'].mode([0])) #Fill with mode
+    #df['Children'] = df['Children'].fillna(df['Children'].mode()[0]) Done in pipelining
+    # print(df.info())
+
+    # Fix data types
+    #df['Children'] = df['Children'].astype(int)
+    #df['Agent'] = df['Agent'].astype(int)
+    #df['Company'] = df['Company'].astype(int)
+    df['ReservationStatusDate'] = pd.to_datetime(df['ReservationStatusDate'])
+
+    # **Removing Duplicates**
+
+    # pd.set_option('display.max_columns', None)
+    # How many duplicated rows
+    # print(df.duplicated().sum())
+
+    # Show the duplicated rows
+    # print(df[df.duplicated()])
+
+    # print(df.shape)
+    df = df.drop_duplicates()
+    # print(df.shape)
+
+    # print(df.info())
+
+    return df
 
 
 def save_plot(filename):
     """Save the current figure and release it before creating the next plot."""
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     fig = plt.gcf()
     path = FIGURES_DIR / filename
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
-    print(f"Saved plot: {path}")
+    # print(f"Saved plot: {path}")
 
 
-months = ['January','February','March','April','May','June','July',
-          'August','September','October','November','December']
+def run_eda(df):
+    months = ['January','February','March','April','May','June','July',
+              'August','September','October','November','December']
 
-skew_vals = df.skew(numeric_only=True)
-skewed_cols = skew_vals[skew_vals.abs() > 0.5]
-print(skewed_cols)
+    skew_vals = df.skew(numeric_only=True)
+    skewed_cols = skew_vals[skew_vals.abs() > 0.5]
+    # print(skewed_cols)
 
-# 1. Canceled vs not canceled
-sns.countplot(x='IsCanceled', data=df)
-plt.title('Canceled vs Not Canceled')
-save_plot("01_canceled_vs_not_canceled.png")
+    # 1. Canceled vs not canceled
+    sns.countplot(x='IsCanceled', data=df)
+    plt.title('Canceled vs Not Canceled')
+    save_plot("01_canceled_vs_not_canceled.png")
 
-# 2. ADR distribution
-sns.histplot(df['ADR'], bins=60, kde=True)
-plt.title('ADR Distribution')
-save_plot("02_adr_distribution.png")
+    # 2. ADR distribution
+    sns.histplot(df['ADR'], bins=60, kde=True)
+    plt.title('ADR Distribution')
+    save_plot("02_adr_distribution.png")
 
-# 3. Numeric columns histograms
-df.select_dtypes('number').hist(figsize=(16, 12), bins=30)
-plt.tight_layout()
-save_plot("03_numeric_histograms.png")
+    # 3. Numeric columns histograms
+    df.select_dtypes('number').hist(figsize=(16, 12), bins=30)
+    plt.tight_layout()
+    save_plot("03_numeric_histograms.png")
 
-# 4. Outliers
-fig, axes = plt.subplots(1, 3, figsize=(15, 4))
-for ax, col in zip(axes, ['ADR', 'LeadTime', 'StaysInWeekNights']):
-    sns.boxplot(y=df[col], ax=ax)
-    ax.set_title(col)
-plt.tight_layout()
-save_plot("04_outliers.png")
+    # 4. Outliers
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+    for ax, col in zip(axes, ['ADR', 'LeadTime', 'StaysInWeekNights']):
+        sns.boxplot(y=df[col], ax=ax)
+        ax.set_title(col)
+    plt.tight_layout()
+    save_plot("04_outliers.png")
 
-# 5. Cancellation rate by deposit type
-df.groupby('DepositType')['IsCanceled'].mean().plot(kind='bar')
-plt.title('Cancellation Rate by Deposit Type')
-save_plot("05_cancellation_rate_by_deposit_type.png")
+    # 5. Cancellation rate by deposit type
+    df.groupby('DepositType')['IsCanceled'].mean().plot(kind='bar')
+    plt.title('Cancellation Rate by Deposit Type')
+    save_plot("05_cancellation_rate_by_deposit_type.png")
 
-# 6. Average ADR by month
-sns.barplot(x='ArrivalDateMonth', y='ADR', data=df, order=months)
-plt.xticks(rotation=45)
-plt.title('Average ADR by Month')
-plt.tight_layout()
-save_plot("06_average_adr_by_month.png")
+    # 6. Average ADR by month
+    sns.barplot(x='ArrivalDateMonth', y='ADR', data=df, order=months)
+    plt.xticks(rotation=45)
+    plt.title('Average ADR by Month')
+    plt.tight_layout()
+    save_plot("06_average_adr_by_month.png")
 
-# 7. Cancellation rate by month
-sns.barplot(x='ArrivalDateMonth', y='IsCanceled', data=df, order=months)
-plt.xticks(rotation=45)
-plt.title('Cancellation Rate by Month')
-plt.tight_layout()
-save_plot("07_cancellation_rate_by_month.png")
+    # 7. Cancellation rate by month
+    sns.barplot(x='ArrivalDateMonth', y='IsCanceled', data=df, order=months)
+    plt.xticks(rotation=45)
+    plt.title('Cancellation Rate by Month')
+    plt.tight_layout()
+    save_plot("07_cancellation_rate_by_month.png")
 
-# 8. Lead time vs cancellation
-sns.boxplot(x='IsCanceled', y='LeadTime', data=df)
-plt.title('Lead Time vs Cancellation')
-save_plot("08_lead_time_vs_cancellation.png")
+    # 8. Lead time vs cancellation
+    sns.boxplot(x='IsCanceled', y='LeadTime', data=df)
+    plt.title('Lead Time vs Cancellation')
+    save_plot("08_lead_time_vs_cancellation.png")
 
-# 9. Top 10 countries
-df['Country'].value_counts().head(10).plot(kind='bar')
-plt.title('Top 10 Countries')
-save_plot("09_top_10_countries.png")
+    # 9. Top 10 countries
+    df['Country'].value_counts().head(10).plot(kind='bar')
+    plt.title('Top 10 Countries')
+    save_plot("09_top_10_countries.png")
 
-# 10. Correlation heatmap
-plt.figure(figsize=(12, 9))
-sns.heatmap(df.corr(numeric_only=True), cmap='coolwarm', center=0)
-plt.title('Correlation Heatmap')
-save_plot("10_correlation_heatmap.png")
+    # 10. Correlation heatmap
+    plt.figure(figsize=(12, 9))
+    sns.heatmap(df.corr(numeric_only=True), cmap='coolwarm', center=0)
+    plt.title('Correlation Heatmap')
+    save_plot("10_correlation_heatmap.png")
 
-"""# **SPLITTING TO TEST DATA + PIPELINING**
+
+# **SPLITTING TO TEST DATA + PIPELINING**
 
 # **Splitting + Beginning of Pipelining for the 3 models : Regression ,Classification ,Clustering**
-"""
 
-from sklearn.model_selection import train_test_split
-
-#
 BASE = ['LeadTime', 'ArrivalDateYear', 'ArrivalDateMonth', 'ArrivalDateWeekNumber', 'ArrivalDateDayOfMonth',
         'StaysInWeekendNights', 'StaysInWeekNights', 'Adults', 'Children', 'Babies', 'Meal', 'Country',
         'MarketSegment', 'DistributionChannel', 'IsRepeatedGuest', 'PreviousCancellations',
@@ -225,32 +224,34 @@ Configuration['clustering'] = dict(
     category_low=['MarketSegment', 'DistributionChannel', 'CustomerType', 'Meal'],
     category_high=[])
 
-"""Regression Model Split"""
 
-df_reg = df[df['ADR'] > 0] #the df for regression must remove the columns that has ADR = 0 because it is the Regression main Focus to get the amount of ADR so if ADR = 0 (this is for particular cases only and not valid in regression) (in classification and clustering to make class it is the best) this may confuse the model
-X_reg, y_reg = df_reg[Configuration['regression']['raw']], df_reg['ADR']
-Xr_train, Xr_test, yr_train, yr_test = train_test_split(
-    X_reg, y_reg, test_size=0.2, random_state=42)
+# Regression Model Split
+def get_regression_split(df):
+    df_reg = df[df['ADR'] > 0] #the df for regression must remove the columns that has ADR = 0 because it is the Regression main Focus to get the amount of ADR so if ADR = 0 (this is for particular cases only and not valid in regression) (in classification and clustering to make class it is the best) this may confuse the model
+    X_reg, y_reg = df_reg[Configuration['regression']['raw']], df_reg['ADR']
+    Xr_train, Xr_test, yr_train, yr_test = train_test_split(
+        X_reg, y_reg, test_size=0.2, random_state=42)
+    # print(Xr_train.shape, Xr_test.shape)
+    return Xr_train, Xr_test, yr_train, yr_test
 
-"""Classification Model Split"""
 
-X_classification, y_classification = df[Configuration['classification']['raw']], df['IsCanceled']
-Xclassification_train, Xclassification_test, yclassification_train, yclassification_test = train_test_split(
-    X_classification, y_classification, test_size=0.2, random_state=42, stratify=y_classification)
+# Classification Model Split
+def get_classification_split(df):
+    X_classification, y_classification = df[Configuration['classification']['raw']], df['IsCanceled']
+    Xclassification_train, Xclassification_test, yclassification_train, yclassification_test = train_test_split(
+        X_classification, y_classification, test_size=0.2, random_state=42, stratify=y_classification)
+    # print(Xclassification_train.shape, Xclassification_test.shape)
+    return Xclassification_train, Xclassification_test, yclassification_train, yclassification_test
 
-"""Clustering Model (No Split & No Target)
 
-"""
+# Clustering Model (No Split & No Target)
+def get_clustering_data(df):
+    X_clustering = df[Configuration['clustering']['raw']]
+    # print(X_clustering.shape)
+    return X_clustering
 
-X_clustering = df[Configuration['clustering']['raw']]
 
-"""get shapes of all"""
-
-print(Xr_train.shape, Xr_test.shape)
-print(Xclassification_train.shape, Xclassification_test.shape)
-print(X_clustering.shape)
-
-"""Common Feature Engineering for all 3 models"""
+# Common Feature Engineering for all 3 models
 
 def engineer_features(X):
     X = X.copy()
@@ -269,11 +270,9 @@ def engineer_features(X):
     return X
 
 
+# **Pipelining For Models**
 
-"""#**Pipelining For Models**
-
-Regression Pipelining
-"""
+# Regression Pipelining
 def num_block(log, scale):
     steps = [('imputer', SimpleImputer(strategy='median'))]
     if log:
@@ -304,7 +303,8 @@ def make_regression_pipeline(model, scale=True):
                      ('model', model)])
     return TransformedTargetRegressor(regressor=pipe, func=np.log1p, inverse_func=np.expm1)
 
-"""Classification Pipelining"""
+
+# Classification Pipelining
 
 def make_classification_pipeline(model, scale=True):
     c = Configuration['classification']
@@ -320,7 +320,8 @@ def make_classification_pipeline(model, scale=True):
                      ('prep', prep),
                      ('model', model)])
 
-"""Clustering Pipelining"""
+
+# Clustering Pipelining
 
 def make_clustering_pipeline(model):
     c = Configuration['clustering']
@@ -334,3 +335,7 @@ def make_clustering_pipeline(model):
     return Pipeline([('features', FunctionTransformer(engineer_features)),
                      ('prep', prep),
                      ('model', model)])
+
+
+if __name__ == "__main__":
+    run_eda(load_clean_data())
