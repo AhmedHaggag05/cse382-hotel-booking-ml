@@ -2,7 +2,10 @@
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
-from sklearn.preprocessing import FunctionTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
 from pathlib import Path
 
@@ -271,6 +274,20 @@ def engineer_features(X):
 
 Regression Pipelining
 """
+def num_block(log, scale):
+    steps = [('imputer', SimpleImputer(strategy='median'))]
+    if log:
+        steps.append(('log1p', FunctionTransformer(np.log1p, feature_names_out='one-to-one')))
+    if scale:
+        steps.append(('scaler', StandardScaler()))
+    return Pipeline(steps)
+
+
+def cat_block(high_card):
+    enc = OneHotEncoder(handle_unknown='infrequent_if_exist',
+                        min_frequency=50 if high_card else None,
+                        sparse_output=False)          # dense output, needed later for PCA/LDA
+    return Pipeline([('imputer', SimpleImputer(strategy='most_frequent')), ('onehot', enc)])
 
 def make_regression_pipeline(model, scale=True):
     c = Configuration['regression']
@@ -278,8 +295,8 @@ def make_regression_pipeline(model, scale=True):
         ('num_log',   num_block(True, scale),  c['num_log']),
         ('num_plain', num_block(False, scale), c['num_plain']),
         ('binary',    'passthrough',           c['binary']),
-        ('cat_low',   cat_block(False),        c['cat_low']),
-        ('cat_high',  cat_block(True),         c['cat_high']),
+        ('cat_low',   cat_block(False),        c['category_low']),
+        ('cat_high',  cat_block(True),         c['category_high']),
     ], remainder='drop')
 
     pipe = Pipeline([('features', FunctionTransformer(engineer_features)),
@@ -295,8 +312,8 @@ def make_classification_pipeline(model, scale=True):
         ('num_log',   num_block(True, scale),  c['num_log']),
         ('num_plain', num_block(False, scale), c['num_plain']),
         ('binary',    'passthrough',           c['binary']),
-        ('cat_low',   cat_block(False),        c['cat_low']),
-        ('cat_high',  cat_block(True),         c['cat_high']),
+        ('cat_low',   cat_block(False),        c['category_low']),
+        ('cat_high',  cat_block(True),         c['category_high']),
     ], remainder='drop')
 
     return Pipeline([('features', FunctionTransformer(engineer_features)),
@@ -311,7 +328,7 @@ def make_clustering_pipeline(model):
         ('num_log',   num_block(True, True),   c['num_log']),
         ('num_plain', num_block(False, True),  c['num_plain']),
         ('binary',    'passthrough',           c['binary']),
-        ('cat',       cat_block(False),        c['cat_low']),
+        ('cat',       cat_block(False),        c['category_low']),
     ], remainder='drop')
 
     return Pipeline([('features', FunctionTransformer(engineer_features)),
