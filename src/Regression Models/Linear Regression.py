@@ -25,7 +25,7 @@ from sklearn.preprocessing import StandardScaler
 from src.preprocessing import engineer_features
 from src.preprocessing import make_regression_pipeline
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 ARTIFACTS_DIR = ROOT / "artifacts"
 TABLES_DIR = ROOT / "outputs" / "tables"
 FIGURES_DIR = ROOT / "outputs" / "figures"
@@ -72,7 +72,7 @@ def _lof_matrix(X, y):
     return StandardScaler().fit_transform(m)
 
 
-def flag_outliers_lof(X, y, contamination, n_neighbors=20):
+def flag_outliers_lof(X, y, contamination, n_neighbors=50):
     """Boolean mask, True = outlier."""
     lof = LocalOutlierFactor(n_neighbors=n_neighbors, contamination=contamination, n_jobs=-1)
     return lof.fit_predict(_lof_matrix(X, y)) == -1
