@@ -14,6 +14,9 @@ import numpy as np
 import pandas as pd
 
 matplotlib.use("Agg")
+from sklearn.pipeline import Pipeline
+from sklearn.compose import TransformedTargetRegressor
+from sklearn.decomposition import PCA
 import matplotlib.pyplot as plt
 from sklearn.linear_model import ElasticNet, LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
@@ -188,3 +191,62 @@ def run_regression(Xr_train, Xr_test, yr_train, yr_test, contamination):
     joblib.dump(gs.best_estimator_, ARTIFACTS_DIR / "regression_elasticnet_tuned.joblib")
     print(results.T.to_string())
     return results
+
+
+def lof_clean(X_train, y_train, contamination=0.01):
+    """Same LOF-cleaned training set used by run_regression."""
+    mask = flag_outliers_lof(X_train, y_train, contamination)
+    return X_train[~mask], y_train[~mask]
+
+
+def explained_variance(X_train, thresholds=(0.90, 0.95, 0.99)):
+    """Fit features + prep, then a full PCA (training data only).
+    Returns (variance table, components needed per threshold, n features after prep)."""
+    inner = make_regression_pipeline(LinearRegression()).regressor   # features -> prep -> model
+    Z = Pipeline(inner.steps[:2]).fit_transform(X_train)             # features -> prep
+    ratio = PCA(random_state=SEED).fit(Z).explained_variance_ratio_
+    cum = np.cumsum(ratio)
+    table = pd.DataFrame({"component": np.arange(1, len(ratio) + 1),
+                          "explained_variance_ratio": ratio, "cumulative": cum})
+    needed = {t: int(np.searchsorted(cum, t) + 1) for t in thresholds}
+    return table, needed, Z.shape[1]
+
+
+def plot_explained_variance(table, needed, filename="pca_explained_variance.png"):
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.plot(table["component"], table["cumulative"], marker=".")
+    for t, k in needed.items():
+        ax.axhline(t, color="gray", ls="--", lw=0.8)
+        ax.axvline(k, color="gray", ls=":", lw=0.8)
+        ax.annotate(f"{t:.0%} -> {k}", (k, t), textcoords="offset points", xytext=(5, -12))
+    ax.set(xlabel="Number of components", ylabel="Cumulative explained variance",
+           title="PCA explained variance (training data)")
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / filename, dpi=300)
+    plt.close(fig)
+
+
+def make_pca_regression_pipeline(model, n_components):
+    inner = make_regression_pipeline(model).regressor
+    steps = [("features", inner.named_steps["features"]),
+             ("prep", inner.named_steps["prep"]),
+             ("pca", PCA(n_components=n_components, random_state=SEED)),
+             ("model", model)]
+    return TransformedTargetRegressor(regressor=Pipeline(steps),
+                                      func=np.log1p, inverse_func=np.expm1)
+
+
+def run_pca_cv(X_train, y_train, model_name, model, n_components=None):
+    """5-fold CV for one model, with (n_components) or without (None) PCA."""
+    est = (make_regression_pipeline(model) if n_components is None
+           else make_pca_regression_pipeline(model, n_components))
+    cv = cross_validate(est, X_train, y_train, cv=_cv(), scoring=SCORING, n_jobs=-1)
+    row = {"Model": model_name,
+           "Features": "original" if n_components is None else f"PCA ({n_components} comps)",
+           "n_components": n_components, "Fit_time_s_mean": cv["fit_time"].mean()}
+    for m in SCORING:
+        v = cv[f"test_{m}"]
+        v = v if m == "r2" else -v
+        row[f"CV_{m.upper()}_mean"], row[f"CV_{m.upper()}_std"] = v.mean(), v.std()
+    return row
