@@ -227,7 +227,7 @@ Configuration['clustering'] = dict(
 
 # Regression Model Split
 def get_regression_split(df):
-    df_reg = df[df['ADR'] > 0] #the df for regression must remove the columns that has ADR = 0 because it is the Regression main Focus to get the amount of ADR so if ADR = 0 (this is for particular cases only and not valid in regression) (in classification and clustering to make class it is the best) this may confuse the model
+    df_reg = df[(df['ADR'] > 0) & (df['ADR'] < 5000)] #the df for regression must remove the columns that has ADR = 0 because it is the Regression main Focus to get the amount of ADR so if ADR = 0 (this is for particular cases only and not valid in regression) (in classification and clustering to make class it is the best) this may confuse the model
     X_reg, y_reg = df_reg[Configuration['regression']['raw']], df_reg['ADR']
     Xr_train, Xr_test, yr_train, yr_test = train_test_split(
         X_reg, y_reg, test_size=0.2, random_state=42)
