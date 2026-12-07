@@ -308,13 +308,17 @@ def make_regression_pipeline(model, scale=True):
 
 # Classification Pipelining
 
-def make_classification_pipeline(model, scale=True):
+def make_classification_pipeline(model, scale=True, *, include_adr=True, include_deposit_type=True):
     c = Configuration['classification']
+    num_log = c['num_log'] if include_adr else [name for name in c['num_log'] if name != 'ADR']
+    category_low = c['category_low']
+    if not include_deposit_type:
+        category_low = [name for name in category_low if name != 'DepositType']
     prep = ColumnTransformer([
-        ('num_log',   num_block(True, scale),  c['num_log']),
+        ('num_log',   num_block(True, scale),  num_log),
         ('num_plain', num_block(False, scale), c['num_plain']),
         ('binary',    'passthrough',           c['binary']),
-        ('cat_low',   cat_block(False),        c['category_low']),
+        ('cat_low',   cat_block(False),        category_low),
         ('cat_high',  cat_block(True),         c['category_high']),
     ], remainder='drop')
 
