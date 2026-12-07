@@ -2,6 +2,14 @@
 
 import argparse
 import json
+from importlib import import_module
+
+
+BASELINES = {
+    "gaussian-nb": ("src.Classification Models.Gaussian Naive Bayes", "run_gaussian_nb_baseline"),
+    "knn": ("src.Regression Models.K-nearest-neighbors", "run_knn_baseline"),
+    "gmm": ("src.Clustering Models.Gaussian mixtures", "run_gmm_baseline"),
+}
 
 
 def main():
@@ -10,7 +18,7 @@ def main():
     )
     commands = parser.add_subparsers(dest="command")
     baseline = commands.add_parser("baseline", help="Train an untuned model.")
-    baseline.add_argument("model", choices=("gaussian-nb", "knn", "gmm"))
+    baseline.add_argument("model", choices=BASELINES)
     args = parser.parse_args()
     if args.command is None:
         parser.print_help()
@@ -18,18 +26,12 @@ def main():
 
     import joblib
     from threadpoolctl import threadpool_limits
-    from src.classification import run_gaussian_nb_baseline
-    from src.clustering import run_gmm_baseline
     from src.preprocessing import ROOT
-    from src.regression import run_knn_baseline
 
-    runners = {
-        "gaussian-nb": run_gaussian_nb_baseline,
-        "knn": run_knn_baseline,
-        "gmm": run_gmm_baseline,
-    }
+    module_name, function_name = BASELINES[args.model]
+    run_baseline = getattr(import_module(module_name), function_name)
     with threadpool_limits(limits=2):
-        model, validation_scores = runners[args.model]()
+        model, validation_scores = run_baseline()
 
     filename = f"{args.model.replace('-', '_')}_baseline.joblib"
     path = ROOT / "artifacts" / filename
