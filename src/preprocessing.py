@@ -216,13 +216,18 @@ Configuration['classification'] = dict(Configuration['regression'])
 Configuration['classification']['raw'] = BASE + ['ADR']
 Configuration['classification']['num_log'] = Configuration['regression']['num_log'] + ['ADR']
 
+# Clustering uses only booking-time profile attributes (no outcome / post-booking fields).
+# DistributionChannel dropped (redundant with MarketSegment); Children/Babies enter only via HasKids.
 Configuration['clustering'] = dict(
-    raw=BASE + ['ADR'],
+    raw=['LeadTime', 'StaysInWeekendNights', 'StaysInWeekNights', 'Adults', 'Children', 'Babies',
+         'ADR', 'IsRepeatedGuest', 'Company', 'MarketSegment', 'CustomerType', 'Meal'],
     num_log=['LeadTime', 'TotalNights', 'ADR'],
-    num_plain=['Adults', 'Children', 'Babies'],
-    binary=['IsRepeatedGuest', 'HasCompany'],
-    category_low=['MarketSegment', 'DistributionChannel', 'CustomerType', 'Meal'],
-    category_high=[])
+    num_plain=['Adults'],
+    binary=['IsRepeatedGuest', 'HasCompany', 'HasKids'],   # raw 0/1, not standardized
+    category_low=['MarketSegment', 'CustomerType', 'Meal'],
+    category_high=[],
+    cat_weight=0.5,            # down-weight one-hot block so categories don't dominate distance
+    adr_cap_quantile=0.995)    # cap extreme ADR outliers (max is 5400)
 
 
 # Regression Model Split
@@ -246,7 +251,11 @@ def get_classification_split(df):
 
 # Clustering Model (No Split & No Target)
 def get_clustering_data(df):
-    X_clustering = df[Configuration['clustering']['raw']]
+    c = Configuration['clustering']
+    df = df[(df['Adults'] + df['Children'].fillna(0) + df['Babies']) > 0]   # drop zero-guest bookings
+    X_clustering = df[c['raw']].copy()
+    X_clustering['MarketSegment'] = X_clustering['MarketSegment'].replace('Undefined', np.nan)  # imputed later
+    X_clustering['ADR'] = X_clustering['ADR'].clip(upper=X_clustering['ADR'].quantile(c['adr_cap_quantile']))
     # print(X_clustering.shape)
     return X_clustering
 
@@ -259,6 +268,7 @@ def engineer_features(X):
         X['TotalNights'] = X['StaysInWeekendNights'] + X['StaysInWeekNights']
     if {'Adults', 'Children', 'Babies'} <= set(X.columns):
         X['TotalGuests'] = X['Adults'] + X['Children'].fillna(0) + X['Babies']
+        X['HasKids'] = ((X['Children'].fillna(0) + X['Babies']) > 0).astype(int)
     if {'ArrivalDateYear', 'ArrivalDateMonth', 'ArrivalDateDayOfMonth'} <= set(X.columns):
         d = pd.to_datetime(X['ArrivalDateYear'].astype(str) + ' ' + X['ArrivalDateMonth'] + ' '
                            + X['ArrivalDateDayOfMonth'].astype(str), format='%Y %B %d')
@@ -330,7 +340,7 @@ def make_clustering_pipeline(model):
         ('num_plain', num_block(False, True),  c['num_plain']),
         ('binary',    'passthrough',           c['binary']),
         ('cat',       cat_block(False),        c['category_low']),
-    ], remainder='drop')
+    ], remainder='drop', transformer_weights={'cat': c['cat_weight']})
 
     return Pipeline([('features', FunctionTransformer(engineer_features)),
                      ('prep', prep),
