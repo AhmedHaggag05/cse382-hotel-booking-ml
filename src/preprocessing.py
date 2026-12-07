@@ -112,7 +112,9 @@ def load_clean_data():
 
     # print(df.info())
 
-    return df
+    guest_counts = df[['Adults', 'Children', 'Babies']]
+    zero_guest_bookings = guest_counts.eq(0).fillna(False).all(axis=1)
+    return df.loc[~zero_guest_bookings]
 
 
 def save_plot(filename):
