@@ -1,23 +1,4 @@
-"""Task C - clustering: DBSCAN.
 
-One call does everything:  dbscan_run_all(df)
-
-Steps
-  1. Prepare   : your clustering preprocessing (features -> scaling / one-hot), then merge
-                 identical rows into one weighted row (same result, faster search).
-  2. k-distance: plots that show where `eps` should be (sets the search range).
-  3. Baseline  : sklearn defaults (eps=0.5, min_samples=5, euclidean).
-  4. Search A  : wide grid over eps x min_samples x distance metric
-                 (uses a vectorised DBSCAN with the same definition as sklearn's - see _dbscan_from_context).
-  5. Search B  : finer zoom around the best settings found in A.
-  6. Select    : best silhouette among VALID runs (see rules below). No labels are used.
-  7. Final fit, 2D PCA picture, cluster profiles, saved tables / figures.
-
-Leakage: the clustering features come from the project config (booking attributes only).
-IsCanceled / ReservationStatus* are never used to choose features or settings. The
-cancellation rate per cluster is shown afterwards as a post-hoc check only.
-Nothing runs at import.
-"""
 import json
 import time
 from pathlib import Path
@@ -39,7 +20,7 @@ from sklearn.pipeline import Pipeline
 
 import src.preprocessing as pre
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 ARTIFACTS_DIR = ROOT / "artifacts"
 TABLES_DIR = ROOT / "outputs" / "tables"
 FIGURES_DIR = ROOT / "outputs" / "figures"
