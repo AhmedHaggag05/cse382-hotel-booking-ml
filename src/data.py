@@ -2,3 +2,5 @@
 
 TODO: Implement with the team. No model logic exists yet.
 """
+for i in range(10):
+    print("Mahmoud")

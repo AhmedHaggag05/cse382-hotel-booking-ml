@@ -2,7 +2,7 @@
 
 Python coursework project using H2.csv for ADR regression, cancellation classification, and booking clustering.
 
-**Status:** starter structure only. The data processing, models, evaluation, and final application still need implementation.
+**Status:** Shared preprocessing and three untuned baselines are available.
 
 ## Setup
 
@@ -19,8 +19,28 @@ python main.py
 ```
 
 On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`.
-The entry point currently displays scaffold status only. Training and inference commands will be added as implemented.
 Dependencies are initial suggestions; verify and pin versions during development.
+
+## Untuned baselines
+
+Place `H2.csv` in `data/raw/` and run:
+
+```bash
+python main.py baseline gaussian-nb
+python main.py baseline knn
+python main.py baseline gmm
+```
+
+Gaussian Naive Bayes uses the original preprocessed features, default variance
+smoothing and default predictions. Its input omits recorded ADR and DepositType.
+KNN uses five uniformly weighted neighbors and the shared ADR regression pipeline.
+GMM uses three Gaussian components with diagonal covariance for historical booking
+segments.
+
+Each command prints training-validation metrics and saves its fitted baseline in
+`artifacts/`. Supervised metrics use five-fold cross-validation. The GMM metrics
+use a separate validation split within its training set. The 20% holdouts stay
+reserved for final comparisons.
 
 ## Structure
 
@@ -36,9 +56,12 @@ Dependencies are initial suggestions; verify and pin versions during development
 │   ├── data.py
 │   ├── preprocessing.py
 │   ├── features.py
-│   ├── regression.py
-│   ├── classification.py
-│   ├── clustering.py
+│   ├── Regression Models/
+│   │   └── K-nearest-neighbors.py
+│   ├── Classification Models/
+│   │   └── Gaussian Naive Bayes.py
+│   ├── Clustering Models/
+│   │   └── Gaussian mixtures.py
 │   └── evaluation.py
 ├── reports/
 ├── outputs/
@@ -60,9 +83,9 @@ Empty directories contain .gitkeep files so they appear on GitHub.
 | src/data.py | Dataset loading, schema checks, and reproducible splitting |
 | src/preprocessing.py | Training-fitted imputation, encoding, and scaling pipelines |
 | src/features.py | Task-specific feature selection and justified derived features |
-| src/regression.py | ADR regression training and model comparison |
-| src/classification.py | IsCanceled classification training and model comparison |
-| src/clustering.py | Unsupervised segmentation, parameter search, and interpretation |
+| `src/Regression Models/K-nearest-neighbors.py` | KNN training and ADR evaluation |
+| `src/Classification Models/Gaussian Naive Bayes.py` | Gaussian Naive Bayes training and cancellation evaluation |
+| `src/Clustering Models/Gaussian mixtures.py` | Gaussian mixture training and booking segmentation |
 | src/evaluation.py | Metrics, comparison tables, and figures |
 
 ## Dataset
