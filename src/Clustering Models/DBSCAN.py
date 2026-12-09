@@ -1,3 +1,23 @@
+"""Task C - clustering: DBSCAN.
+
+One call does everything:  dbscan_run_all(df)
+
+Steps
+  1. Prepare   : your clustering preprocessing (features -> scaling / one-hot), then merge
+                 identical rows into one weighted row (same result, faster search).
+  2. k-distance: plots that show where `eps` should be (sets the search range).
+  3. Baseline  : sklearn defaults (eps=0.5, min_samples=5, euclidean).
+  4. Search A  : wide grid over eps x min_samples x distance metric
+                 (uses a vectorised DBSCAN with the same definition as sklearn's - see _dbscan_from_context).
+  5. Search B  : finer zoom around the best settings found in A.
+  6. Select    : best silhouette among VALID runs (see rules below). No labels are used.
+  7. Final fit, 2D PCA picture, cluster profiles, saved tables / figures.
+
+Leakage: the clustering features come from the project config (booking attributes only).
+IsCanceled / ReservationStatus* are never used to choose features or settings. The
+cancellation rate per cluster is shown afterwards as a post-hoc check only.
+Nothing runs at import.
+"""
 import json
 import time
 from pathlib import Path
@@ -12,12 +32,14 @@ import matplotlib.pyplot as plt
 from sklearn.cluster import DBSCAN
 from sklearn.decomposition import PCA
 from sklearn.metrics import davies_bouldin_score, silhouette_score
+from scipy import sparse
+from scipy.sparse.csgraph import connected_components
 from sklearn.neighbors import NearestNeighbors
 from sklearn.pipeline import Pipeline
 
 import src.preprocessing as pre
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(__file__).resolve().parent.parent
 ARTIFACTS_DIR = ROOT / "artifacts"
 TABLES_DIR = ROOT / "outputs" / "tables"
 FIGURES_DIR = ROOT / "outputs" / "figures"
@@ -36,7 +58,7 @@ MAX_NOISE_PCT = 30.0
 MAX_LARGEST_SHARE_PCT = 90.0        # biggest cluster's share of the non-noise points (set 100 to disable)
 
 SILHOUETTE_SAMPLE = 5000            # silhouette / Davies-Bouldin are computed on a sample
-MAX_AVG_NEIGHBORS = 3000            # eps larger than this is skipped (everything would merge anyway)
+MAX_AVG_NEIGHBORS = 1500            # eps larger than this is skipped (everything would merge anyway)
 
 
 def _make_dirs():
@@ -171,6 +193,55 @@ def dbscan_fit(prep, eps, min_samples, metric="euclidean"):
         prep["Zu"], sample_weight=prep["w"]).labels_
 
 
+def _graph_context(graph, w):
+    """Neighbour lists (CSR, no self entries) + weighted neighbourhood size of every unique row."""
+    n = graph.shape[0]
+    indptr, indices = graph.indptr, graph.indices
+    rows = np.repeat(np.arange(n, dtype=np.int32), np.diff(indptr))
+    neigh_w = np.bincount(rows, weights=w[indices], minlength=n)
+    return {"n": n, "indptr": indptr, "indices": indices, "rows": rows, "count": neigh_w + w}
+
+
+def _dbscan_from_context(ctx, min_samples):
+    """DBSCAN with sklearn's definition, vectorised:
+       core point   = weighted neighbourhood (itself included) >= min_samples
+       clusters     = connected groups of core points
+       border point = non-core point with a core neighbour (takes that neighbour's cluster)
+       noise (-1)   = everything else.
+    Core points, clusters and noise are identical to sklearn; a border point that touches
+    two clusters may be assigned differently (as it can also be between sklearn runs)."""
+    n, indices, rows = ctx["n"], ctx["indices"], ctx["rows"]
+    core = ctx["count"] >= min_samples
+    labels = np.full(n, -1, dtype=int)
+    if not core.any():
+        return labels
+    edge = core[rows] & core[indices]                       # edges between two core points
+    sub = sparse.csr_matrix((edge.astype(np.int8), indices, ctx["indptr"]), shape=(n, n), copy=True)
+    sub.eliminate_zeros()
+    _, comp = connected_components(sub, directed=False)
+    _, inv = np.unique(comp[core], return_inverse=True)
+    labels[core] = inv
+    border = (~core[rows]) & core[indices]
+    if border.any():
+        r, c = rows[border], indices[border]
+        ur, first = np.unique(r, return_index=True)
+        labels[ur] = labels[c[first]]
+    return labels
+
+
+def dbscan_fit_final(prep, eps, min_samples, metric="euclidean"):
+    """Final model: plain sklearn DBSCAN when the setting is light, the vectorised version when it is
+    dense (sklearn becomes extremely slow there). Returns (labels, method)."""
+    nn = NearestNeighbors(metric=metric, n_jobs=-1).fit(prep["Zu"])
+    avg = _avg_neighbors(nn, prep["Zu"], eps)
+    if avg <= 300:
+        print(f"Final fit: sklearn DBSCAN (about {avg:.0f} neighbours per booking)")
+        return dbscan_fit(prep, eps, min_samples, metric), "sklearn DBSCAN"
+    print(f"Final fit: vectorised DBSCAN (about {avg:.0f} neighbours per booking; sklearn would be too slow)")
+    ctx = _graph_context(nn.radius_neighbors_graph(radius=eps, mode="connectivity"), prep["w"])
+    return _dbscan_from_context(ctx, min_samples), "vectorised (same definition as sklearn)"
+
+
 def dbscan_baseline(prep):
     t0 = time.time()
     labels = dbscan_fit(prep, 0.5, 5, "euclidean")                 # sklearn defaults
@@ -203,14 +274,14 @@ def dbscan_run_cells(prep, cells, stage, time_budget_s=None):
             dense_from[metric] = eps
             print(f"[{stage}] {metric}: eps >= {eps:.4g} skipped (too dense, everything would merge)")
             continue
-        graph = nns[metric].radius_neighbors_graph(radius=eps, mode="distance")
+        ctx = _graph_context(nns[metric].radius_neighbors_graph(radius=eps, mode="connectivity"), w)
         for m in ms:
             t0 = time.time()
-            labels = DBSCAN(eps=eps, min_samples=m, metric="precomputed").fit(graph, sample_weight=w).labels_
+            labels = _dbscan_from_context(ctx, m)
             rows.append({"Stage": stage, "Metric": metric, "eps": eps, "min_samples": m,
                          **_evaluate(prep, labels, metric), "seconds": time.time() - t0})
-        if i % 5 == 0 or i == len(cells):
-            print(f"[{stage}] {i}/{len(cells)} (metric, eps) cells done | {time.time() - t_start:.0f}s")
+        print(f"[{stage}] cell {i}/{len(cells)} | {metric} eps={eps:.4g} | {len(ms)} runs | "
+              f"{time.time() - t_start:.0f}s elapsed")
     return pd.DataFrame(rows)
 
 
@@ -349,7 +420,7 @@ def dbscan_run_all(df, n_eps=N_EPS, min_samples_list=None, top=5, n_refine_eps=1
     best = best.iloc[0]
     print("Best valid setting:\n", best.to_string())
 
-    labels_u = dbscan_fit(prep, float(best["eps"]), int(best["min_samples"]), best["Metric"])
+    labels_u, fit_method = dbscan_fit_final(prep, float(best["eps"]), int(best["min_samples"]), best["Metric"])
     labels_full = labels_u[prep["inverse"]]
     final = pd.DataFrame([{"Stage": "optimized", "Metric": best["Metric"], "eps": best["eps"],
                            "min_samples": int(best["min_samples"]),
@@ -372,7 +443,7 @@ def dbscan_run_all(df, n_eps=N_EPS, min_samples_list=None, top=5, n_refine_eps=1
                                       "max_largest_cluster_share_pct": MAX_LARGEST_SHARE_PCT,
                                       "criterion": "max silhouette, tie-break min Davies-Bouldin",
                                       "silhouette_sample": SILHOUETTE_SAMPLE},
-                   "seed": SEED}, f, indent=2, default=str)
+                   "final_fit_method": fit_method, "seed": SEED}, f, indent=2, default=str)
     joblib.dump({"preprocessor": prep["pipeline"], "best": best.to_dict(), "labels": labels_full},
                 ARTIFACTS_DIR / "clustering_dbscan.joblib")
 
