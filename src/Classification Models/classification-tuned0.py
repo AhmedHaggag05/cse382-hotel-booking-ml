@@ -211,4 +211,4 @@ if __name__ == "__main__":
     test_scores = evaluate_on_test(best_model, X_test, y_test, threshold)
 
     print(f"\nWinner (highest CV PR-AUC): {winner}")
-    print(f"Test scores: { {k: round(float(v), 4) for k, v in test_scores.items()} }")
+    print(f"Test scores: { {k: round(float(v), 4) for k, v in test_scores.items()} }")bhb
