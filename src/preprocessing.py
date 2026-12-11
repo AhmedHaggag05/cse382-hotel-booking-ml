@@ -218,13 +218,27 @@ Configuration['classification'] = dict(Configuration['regression'])
 Configuration['classification']['raw'] = BASE + ['ADR']
 Configuration['classification']['num_log'] = Configuration['regression']['num_log'] + ['ADR']
 
+# Clustering only uses information that is known when the booking is made.
+# Columns that describe what happened later, such as IsCanceled, ReservationStatus, AssignedRoomType,
+# BookingChanges, RequiredCarParkingSpaces and TotalOfSpecialRequests, are left out to avoid leakage.
 Configuration['clustering'] = dict(
-    raw=BASE + ['ADR'],
+    # These are the 12 source columns. The two Stays columns, Children, Babies and Company
+    # are only used to build the engineered features TotalNights, HasKids and HasCompany.
+    raw=['LeadTime', 'StaysInWeekendNights', 'StaysInWeekNights', 'Adults', 'Children', 'Babies',
+         'ADR', 'IsRepeatedGuest', 'Company', 'MarketSegment', 'CustomerType', 'Meal'],
+    # These are right skewed, so we apply log1p before scaling.
     num_log=['LeadTime', 'TotalNights', 'ADR'],
-    num_plain=['Adults', 'Children', 'Babies'],
-    binary=['IsRepeatedGuest', 'HasCompany'],
-    category_low=['MarketSegment', 'DistributionChannel', 'CustomerType', 'Meal'],
-    category_high=[])
+    num_plain=['Adults'],
+    # Flags stay as 0/1. Scaling a rare flag would turn its 1s into very large values.
+    binary=['IsRepeatedGuest', 'HasCompany', 'HasKids'],
+    # DistributionChannel is left out because it mostly repeats MarketSegment.
+    category_low=['MarketSegment', 'CustomerType', 'Meal'],
+    # Country and Agent are left out because they have too many categories for distance based clustering.
+    category_high=[],
+    # Halves the one hot columns so the categories don't outweigh the numeric features.
+    cat_weight=0.5,
+    # ADR is capped at this quantile in get_clustering_data().
+    adr_cap_quantile=0.995)
 
 
 # Regression Model Split
@@ -247,9 +261,18 @@ def get_classification_split(df):
 
 
 # Clustering Model (No Split & No Target)
+# Zero-guest bookings are already removed in load_clean_data().
 def get_clustering_data(df):
-    X_clustering = df[Configuration['clustering']['raw']]
-    # print(X_clustering.shape)
+    c = Configuration['clustering']
+    X_clustering = df[c['raw']].copy()
+
+    # 'Undefined' isn't a real segment, so we mark it as missing and let the pipeline's imputer fill it.
+    X_clustering['MarketSegment'] = X_clustering['MarketSegment'].replace('Undefined', np.nan)
+
+    # Cap extreme prices (the highest is 5,400 while the median is about 105) so they can't pull
+    # the cluster centres. Clustering has no train/test split, so using the full data here doesn't leak.
+    adr_cap = X_clustering['ADR'].quantile(c['adr_cap_quantile'])
+    X_clustering['ADR'] = X_clustering['ADR'].clip(upper=adr_cap)
     return X_clustering
 
 
@@ -261,6 +284,8 @@ def engineer_features(X):
         X['TotalNights'] = X['StaysInWeekendNights'] + X['StaysInWeekNights']
     if {'Adults', 'Children', 'Babies'} <= set(X.columns):
         X['TotalGuests'] = X['Adults'] + X['Children'].fillna(0) + X['Babies']
+        # Used by clustering in place of Children and Babies.
+        X['HasKids'] = ((X['Children'].fillna(0) + X['Babies']) > 0).astype(int)
     if {'ArrivalDateYear', 'ArrivalDateMonth', 'ArrivalDateDayOfMonth'} <= set(X.columns):
         d = pd.to_datetime(X['ArrivalDateYear'].astype(str) + ' ' + X['ArrivalDateMonth'] + ' '
                            + X['ArrivalDateDayOfMonth'].astype(str), format='%Y %B %d')
@@ -328,6 +353,8 @@ def make_classification_pipeline(model, scale=True, *, include_adr=True, include
 
 
 # Clustering Pipelining
+# Every feature is either scaled or a 0/1 flag, because K-Means compares bookings by distance.
+# Everything is wrapped in one pipeline so new bookings get exactly the same preprocessing later.
 
 def make_clustering_pipeline(model):
     c = Configuration['clustering']
@@ -336,7 +363,7 @@ def make_clustering_pipeline(model):
         ('num_plain', num_block(False, True),  c['num_plain']),
         ('binary',    'passthrough',           c['binary']),
         ('cat',       cat_block(False),        c['category_low']),
-    ], remainder='drop')
+    ], remainder='drop', transformer_weights={'cat': c['cat_weight']})
 
     return Pipeline([('features', FunctionTransformer(engineer_features)),
                      ('prep', prep),

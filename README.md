@@ -56,9 +56,12 @@ reserved for final comparisons.
 │   ├── data.py
 │   ├── preprocessing.py
 │   ├── features.py
-│   ├── regression.py
-│   ├── classification.py
-│   ├── clustering.py
+│   ├── Regression Models/
+│   │   └── K-nearest-neighbors.py
+│   ├── Classification Models/
+│   │   └── Gaussian Naive Bayes.py
+│   ├── Clustering Models/
+│   │   └── Gaussian mixtures.py
 │   └── evaluation.py
 ├── reports/
 ├── outputs/
@@ -80,9 +83,9 @@ Empty directories contain .gitkeep files so they appear on GitHub.
 | src/data.py | Dataset loading, schema checks, and reproducible splitting |
 | src/preprocessing.py | Training-fitted imputation, encoding, and scaling pipelines |
 | src/features.py | Task-specific feature selection and justified derived features |
-| src/regression.py | ADR regression training and model comparison |
-| src/classification.py | IsCanceled classification training and model comparison |
-| src/clustering.py | Unsupervised segmentation, parameter search, and interpretation |
+| `src/Regression Models/K-nearest-neighbors.py` | KNN training and ADR evaluation |
+| `src/Classification Models/Gaussian Naive Bayes.py` | Gaussian Naive Bayes training and cancellation evaluation |
+| `src/Clustering Models/Gaussian mixtures.py` | Gaussian mixture training and booking segmentation |
 | src/evaluation.py | Metrics, comparison tables, and figures |
 
 ## Dataset
