@@ -2,7 +2,7 @@
 
 Python coursework project using H2.csv for ADR regression, cancellation classification, and booking clustering.
 
-**Status:** Shared preprocessing and three untuned baselines are available.
+**Status:** Shared preprocessing, three untuned baselines, and tuned classification and regression experiments are available.
 
 ## Setup
 
@@ -41,6 +41,23 @@ Each command prints training-validation metrics and saves its fitted baseline in
 `artifacts/`. Supervised metrics use five-fold cross-validation. The GMM metrics
 use a separate validation split within its training set. The 20% holdouts stay
 reserved for final comparisons.
+
+## Tuned models
+
+With the same H2 dataset and dependencies installed, run:
+
+```bash
+python main.py tuned classification
+python main.py tuned regression
+```
+
+Classification compares LDA, XGBoost, and an LDA/XGBoost stack. Regression
+compares PCA with KNN, histogram gradient boosting, and PCA with histogram
+gradient boosting. Each command prints cross-validation results for all
+candidates and held-out metrics for the selected winner.
+
+Use `--n-iter 1` for a quick run with one search configuration per candidate.
+Use `--jobs` to set the number of parallel search workers.
 
 ## Structure
 
