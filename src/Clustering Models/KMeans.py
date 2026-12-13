@@ -19,9 +19,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
-from sklearn.metrics import (adjusted_rand_score, calinski_harabasz_score,
-                             davies_bouldin_score, silhouette_score)
-from sklearn.model_selection import ParameterGrid
+from sklearn.metrics import calinski_harabasz_score, davies_bouldin_score, silhouette_score
 
 from src.preprocessing import get_clustering_data, load_clean_data, make_clustering_pipeline
 
@@ -30,16 +28,6 @@ RANDOM_STATE = 42
 SILHOUETTE_SAMPLE = 10_000
 # 8 is scikit-learn's default, which makes it a fair untuned baseline.
 BASELINE_K = 8
-
-PARAM_GRID = {
-    "n_clusters": list(range(2, 13)),
-    "init": ["k-means++", "random"],
-    "n_init": [10, 20],
-}
-# The free stay group (ADR = 0) is a real segment of about 1.9% of bookings,
-# so the minimum cluster size is set just below it at 1.5%.
-MIN_CLUSTER_PCT = 1.5
-STABILITY_SEEDS = [0, 1, 2, 3, 4]
 PCA_PLOT_SAMPLE = 8_000
 
 TABLES_DIR = ROOT / "outputs" / "tables"
