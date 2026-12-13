@@ -80,7 +80,7 @@ def _tune(model, param_dist, X_train, y_train, n_iter):
         cv=cv,
         scoring={name: scorer for name, (scorer, _) in metrics.items()},
         refit="mae",  # choose best config by MAE, robust to ADR outliers
-        n_jobs=-1,
+        n_jobs=None,
         random_state=42,
         error_score="raise",
     )
@@ -189,7 +189,8 @@ def run_pca_boosting(n_iter=30):
 # --------------------------------------------------------------------------- #
 # Run everything
 # --------------------------------------------------------------------------- #
-if __name__ == "__main__":
+def run_tuned(n_iter=None):
+    """Compare candidates and evaluate the selected model on the holdout."""
     X_train, X_test, y_train, y_test = get_regression_split(load_clean_data())
 
     runners = {
@@ -200,7 +201,7 @@ if __name__ == "__main__":
 
     results = {}
     for name, runner in runners.items():
-        estimator, params, cv_scores = runner()
+        estimator, params, cv_scores = runner() if n_iter is None else runner(n_iter)
         results[name] = (estimator, cv_scores)
         print(f"\n{name}")
         print(f"  best params: {params}")
@@ -212,4 +213,6 @@ if __name__ == "__main__":
     print(f"\nWinner (lowest CV MAE): {winner}")
     print(f"Test scores: { {k: round(v, 4) for k, v in test_scores.items()} }")
 
-    #pushing onto regression
+
+if __name__ == "__main__":
+    run_tuned()

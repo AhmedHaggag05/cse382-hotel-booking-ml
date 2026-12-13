@@ -73,7 +73,7 @@ def _tune(model, param_dist, X_train, y_train, n_iter):
         cv=_cv(),
         scoring=list(METRICS),
         refit="average_precision",  # PR-AUC: threshold-free and good for imbalance
-        n_jobs=-1,
+        n_jobs=None,
         random_state=42,
         error_score="raise",
     )
@@ -89,7 +89,7 @@ def _tune(model, param_dist, X_train, y_train, n_iter):
 def find_best_threshold(model, X_train, y_train):
     """Pick the probability cutoff that maximizes F1, using out-of-fold predictions."""
     proba = cross_val_predict(
-        model, X_train, y_train, cv=_cv(), method="predict_proba", n_jobs=-1
+        model, X_train, y_train, cv=_cv(), method="predict_proba", n_jobs=None
     )[:, 1]
     precision, recall, thresholds = precision_recall_curve(y_train, proba)
     f1 = 2 * precision[:-1] * recall[:-1] / np.clip(precision[:-1] + recall[:-1], 1e-12, None)
@@ -122,7 +122,7 @@ def run_lda(n_iter=6):
 
     # shrinkage regularizes the covariance estimate, important with many one-hot columns
     param_dist = {f"{p}__shrinkage": [None, "auto", 0.1, 0.3, 0.5, 0.7]}
-    return _tune(model, param_dist, X_train, y_train, n_iter)
+    return _tune(model, param_dist, X_train, y_train, min(n_iter, 6))
 
 
 def run_xgboost(n_iter=40):
@@ -186,7 +186,8 @@ def run_stacking(n_iter=25):
 # --------------------------------------------------------------------------- #
 # Run everything
 # --------------------------------------------------------------------------- #
-if __name__ == "__main__":
+def run_tuned(n_iter=None):
+    """Compare candidates and evaluate the selected model on the holdout."""
     X_train, X_test, y_train, y_test = _load()
 
     runners = {
@@ -197,7 +198,7 @@ if __name__ == "__main__":
 
     results = {}
     for name, runner in runners.items():
-        estimator, params, cv_scores = runner()
+        estimator, params, cv_scores = runner() if n_iter is None else runner(n_iter)
         results[name] = (estimator, cv_scores)
         print(f"\n{name}")
         print(f"  best params: {params}")
@@ -213,4 +214,6 @@ if __name__ == "__main__":
     print(f"\nWinner (highest CV PR-AUC): {winner}")
     print(f"Test scores: { {k: round(float(v), 4) for k, v in test_scores.items()} }")
 
-    #ay haga for push
+
+if __name__ == "__main__":
+    run_tuned()
