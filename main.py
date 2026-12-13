@@ -7,6 +7,7 @@ from importlib import import_module
 
 BASELINES = {
     "gaussian-nb": ("src.Classification Models.Gaussian Naive Bayes", "run_gaussian_nb_baseline"),
+    "random-forest": ("src.Classification Models.Random Forest", "run_random_forest_baseline"),
     "knn": ("src.Regression Models.K-nearest-neighbors", "run_knn_baseline"),
     "gmm": ("src.Clustering Models.Gaussian mixtures", "run_gmm_baseline"),
 }
