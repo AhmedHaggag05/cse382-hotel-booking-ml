@@ -65,8 +65,7 @@ def baseline_random_forest():
     start = time.time()
 
     rf_baseline = RandomForestRegressor(
-        n_estimators=N_TREES_FINAL,
-        random_state=RANDOM_STATE,
+        random_state=RANDOM_STATE,  # fixed seed for reproducibility
         n_jobs=-1,
     )
 
@@ -100,6 +99,59 @@ def baseline_random_forest():
     joblib.dump(rf_pipeline, artifact_path)
     print(f"\nBaseline model artifact saved successfully to {artifact_path}")
     print(f"Baseline finished in {(time.time() - start) / 60:.1f} min\n")
+
+
+def pca_random_forest_baseline():
+    print("--- Training PCA-Enhanced Baseline Random Forest (Vanilla Parameters) ---")
+    start = time.time()
+    if PCA_VARIANCE is None:
+        variance_label = "all components (rotation only, no variance dropped)"
+    else:
+        variance_label = f"{PCA_VARIANCE:.0%} of the variance"
+    print(f"PCA keeps {variance_label}")
+
+
+    rf_pca_baseline = RandomForestRegressor(
+        random_state=RANDOM_STATE,
+        n_jobs=-1,
+    )
+
+    pca_pipeline = make_regression_pipeline_pca(rf_pca_baseline, n_components=PCA_VARIANCE, scale=True)
+
+    print("Running 5-fold shuffled cross-validation for PCA baseline model...")
+    cv_strategy = KFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
+
+    cv_scores = cross_val_score(
+        pca_pipeline, Xr_train, yr_train, cv=cv_strategy, scoring="r2", n_jobs=1
+    )
+    print(f"PCA Baseline CV R² Scores: {cv_scores}")
+    print(f"Mean PCA Baseline CV R²  : {cv_scores.mean():.4f} (+/- {cv_scores.std() * 2:.4f})")
+
+    print("\nFitting PCA pipeline on full training data...")
+    pca_pipeline.fit(Xr_train, yr_train)
+
+    fitted_pca = pca_pipeline.regressor_.named_steps['pca']
+    print(f"PCA selected {fitted_pca.n_components_} components "
+          f"({fitted_pca.explained_variance_ratio_.sum():.2%} of the variance).")
+
+    y_pred = pca_pipeline.predict(Xr_test)
+
+    mae = mean_absolute_error(yr_test, y_pred)
+    rmse = np.sqrt(mean_squared_error(yr_test, y_pred))
+    r2 = r2_score(yr_test, y_pred)
+
+    print("\n--- PCA Baseline Random Forest Test-Set Performance ---")
+    print(f"MAE  : {mae:.4f}")
+    print(f"RMSE : {rmse:.4f}  (RMSE/MAE = {rmse / mae:.2f})")
+    print(f"R²   : {r2:.4f}")
+
+    artifacts_dir = Path("artifacts")
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    artifact_path = artifacts_dir / "rf_regression_pca_baseline.pkl"
+
+    joblib.dump(pca_pipeline, artifact_path)
+    print(f"\nPCA baseline model artifact saved successfully to {artifact_path}")
+    print(f"Finished in {(time.time() - start) / 60:.1f} min\n")
 
 
 def tuned_random_forest():
@@ -244,5 +296,6 @@ def pca_random_forest_pretrained():
 
 if __name__ == "__main__":
     baseline_random_forest()
+    pca_random_forest_baseline()
     tuned_random_forest()
     pca_random_forest_pretrained()
