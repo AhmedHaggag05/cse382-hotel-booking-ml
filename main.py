@@ -13,6 +13,19 @@ BASELINES = {
 }
 
 
+TUNED = {
+    "classification": "src.Classification Models.classification-tuned0",
+    "regression": "src.Regression Models.regression-tuned0",
+}
+
+
+def positive_integer(value):
+    count = int(value)
+    if count < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="CSE382 City Hotel booking ML project."
@@ -20,9 +33,30 @@ def main():
     commands = parser.add_subparsers(dest="command")
     baseline = commands.add_parser("baseline", help="Train an untuned model.")
     baseline.add_argument("model", choices=BASELINES)
+    tuned = commands.add_parser("tuned", help="Compare tuned models on H2.")
+    tuned.add_argument("task", choices=(*TUNED, "clustering"))
+    tuned.add_argument("--n-iter", type=positive_integer, help="Limit search candidates per supervised model.")
+    tuned.add_argument("--jobs", type=positive_integer, help="Parallel workers for supervised searches (default: 2).")
     args = parser.parse_args()
     if args.command is None:
         parser.print_help()
+        return
+
+    if args.command == "tuned":
+        if args.task == "clustering":
+            if args.n_iter is not None or args.jobs is not None:
+                tuned.error("clustering uses a fixed grid and does not accept --n-iter or --jobs")
+            module = import_module(BASELINES["gmm"][0])
+            module.train_gmm_clustering()
+            return
+
+        from joblib import parallel_config
+        from threadpoolctl import threadpool_limits
+
+        module = import_module(TUNED[args.task])
+        with parallel_config(backend="loky", n_jobs=args.jobs or 2, inner_max_num_threads=1):
+            with threadpool_limits(limits=1):
+                module.run_tuned(n_iter=args.n_iter)
         return
 
     import joblib

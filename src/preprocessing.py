@@ -8,6 +8,7 @@ matplotlib.use("Agg")  # Save plots without opening GUI windows.
 import matplotlib.pyplot as plt
 import seaborn as sns
 
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.model_selection import train_test_split
@@ -262,17 +263,17 @@ def get_classification_split(df):
 
 # Clustering Model (No Split & No Target)
 # Zero-guest bookings are already removed in load_clean_data().
-def get_clustering_data(df):
+def get_clustering_data(df, *, cap_adr=True):
     c = Configuration['clustering']
     X_clustering = df[c['raw']].copy()
 
     # 'Undefined' isn't a real segment, so we mark it as missing and let the pipeline's imputer fill it.
     X_clustering['MarketSegment'] = X_clustering['MarketSegment'].replace('Undefined', np.nan)
 
-    # Cap extreme prices (the highest is 5,400 while the median is about 105) so they can't pull
-    # the cluster centres. Clustering has no train/test split, so using the full data here doesn't leak.
-    adr_cap = X_clustering['ADR'].quantile(c['adr_cap_quantile'])
-    X_clustering['ADR'] = X_clustering['ADR'].clip(upper=adr_cap)
+    if cap_adr:
+        # Keep the existing behavior for callers that cap during data extraction.
+        adr_cap = X_clustering['ADR'].quantile(c['adr_cap_quantile'])
+        X_clustering['ADR'] = X_clustering['ADR'].clip(upper=adr_cap)
     return X_clustering
 
 
@@ -356,7 +357,19 @@ def make_classification_pipeline(model, scale=True, *, include_adr=True, include
 # Every feature is either scaled or a 0/1 flag, because K-Means compares bookings by distance.
 # Everything is wrapped in one pipeline so new bookings get exactly the same preprocessing later.
 
-def make_clustering_pipeline(model):
+class ClusteringADRCap(TransformerMixin, BaseEstimator):
+    def __init__(self, quantile):
+        self.quantile = quantile
+
+    def fit(self, X, y=None):
+        self.cap_ = X["ADR"].quantile(self.quantile)
+        return self
+
+    def transform(self, X):
+        return X.assign(ADR=X["ADR"].clip(upper=self.cap_))
+
+
+def make_clustering_pipeline(model, *, cap_adr=False):
     c = Configuration['clustering']
     prep = ColumnTransformer([
         ('num_log',   num_block(True, True),   c['num_log']),
@@ -365,9 +378,10 @@ def make_clustering_pipeline(model):
         ('cat',       cat_block(False),        c['category_low']),
     ], remainder='drop', transformer_weights={'cat': c['cat_weight']})
 
-    return Pipeline([('features', FunctionTransformer(engineer_features)),
-                     ('prep', prep),
-                     ('model', model)])
+    steps = [('features', FunctionTransformer(engineer_features)), ('prep', prep), ('model', model)]
+    if cap_adr:
+        steps.insert(0, ('adr_cap', ClusteringADRCap(c['adr_cap_quantile'])))
+    return Pipeline(steps)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,9 @@
 numpy
 pandas
 scikit-learn
-joblib
+joblib>=1.3
 threadpoolctl
 matplotlib
 seaborn
 PyYAML
+xgboost
