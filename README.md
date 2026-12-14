@@ -60,6 +60,20 @@ candidates and held-out metrics for the selected winner.
 For classification and regression, use `--n-iter 1` to try one search
 configuration per candidate and `--jobs` to set the worker count.
 
+### Classifier fit check (over/underfitting)
+
+```bash
+python main.py tuned classification-fit --jobs 4
+```
+
+Splits H2 into train / validation / test (60 / 20 / 20, stratified), shows the
+train-vs-validation ROC-AUC of GaussianNB, LDA and an untuned XGBoost, then tunes
+XGBoost depth, minimum child weight and L2 penalty with early stopping on validation.
+It keeps the best validation ROC-AUC whose train-validation gap is at most 0.03,
+picks the decision threshold on validation, and scores the test set once. Results go
+to `outputs/tables/classifier_fit_tuning.csv` and a learning curve to
+`outputs/figures/classifier_fit_learning_curve.png`.
+
 Clustering compares 12 Gaussian mixture configurations across six cluster
 counts and two covariance types. It selects by validation silhouette after
 checking convergence and minimum cluster size, then evaluates the winner on

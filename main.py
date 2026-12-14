@@ -14,7 +14,7 @@ BASELINES = {
 
 
 TUNED = {
-    "classification": "src.Classification Models.classification-tuned0",
+    "classification": "src.Classification Models.GaussianNaive-tuned0",
     "regression": "src.Regression Models.regression-tuned0",
 }
 
@@ -34,7 +34,7 @@ def main():
     baseline = commands.add_parser("baseline", help="Train an untuned model.")
     baseline.add_argument("model", choices=BASELINES)
     tuned = commands.add_parser("tuned", help="Compare tuned models on H2.")
-    tuned.add_argument("task", choices=(*TUNED, "clustering"))
+    tuned.add_argument("task", choices=(*TUNED, "classification-fit", "clustering"))
     tuned.add_argument("--n-iter", type=positive_integer, help="Limit search candidates per supervised model.")
     tuned.add_argument("--jobs", type=positive_integer, help="Parallel workers for supervised searches (default: 2).")
     args = parser.parse_args()
@@ -48,6 +48,13 @@ def main():
                 tuned.error("clustering uses a fixed grid and does not accept --n-iter or --jobs")
             module = import_module(BASELINES["gmm"][0])
             module.train_gmm_clustering()
+            return
+
+        if args.task == "classification-fit":
+            if args.n_iter is not None:
+                tuned.error("classification-fit uses a fixed grid and does not accept --n-iter")
+            module = import_module("src.Classification Models.XGBoost fit-tuned")
+            module.run_fit_tuning(n_jobs=args.jobs or 2)
             return
 
         from joblib import parallel_config

@@ -261,6 +261,19 @@ def get_classification_split(df):
     return Xclassification_train, Xclassification_test, yclassification_train, yclassification_test
 
 
+def get_classification_train_val_test(df, val_size=0.25):
+    """Split into train / validation / test (60 / 20 / 20 by default), stratified on IsCanceled.
+
+    The test part is the same 20% holdout that get_classification_split() returns.
+    The validation part is carved out of the 80% training part, so it is used to
+    compare settings and spot over/underfitting while the test part stays untouched.
+    """
+    X_train, X_test, y_train, y_test = get_classification_split(df)
+    X_train, X_val, y_train, y_val = train_test_split(
+        X_train, y_train, test_size=val_size, random_state=42, stratify=y_train)
+    return X_train, X_val, X_test, y_train, y_val, y_test
+
+
 # Clustering Model (No Split & No Target)
 # Zero-guest bookings are already removed in load_clean_data().
 def get_clustering_data(df, *, cap_adr=True):
