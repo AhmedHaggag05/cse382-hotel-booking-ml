@@ -1,9 +1,3 @@
-"""Task A - ADR regression: LOF outlier handling, Linear Regression baseline,
-tuned ElasticNet, evaluation.
-
-Reuses the existing project code (cleaning, split, engineer_features,
-make_regression_pipeline). Nothing is rebuilt here, and nothing runs at import.
-"""
 import json
 import time
 from pathlib import Path
@@ -24,7 +18,6 @@ from sklearn.model_selection import GridSearchCV, KFold, cross_validate
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.preprocessing import StandardScaler
 
-# >>> ADJUST these two imports to wherever your existing code lives <<<
 from src.preprocessing import engineer_features
 from src.preprocessing import make_regression_pipeline
 
@@ -36,8 +29,7 @@ FIGURES_DIR = ROOT / "outputs" / "figures"
 SEED = 42
 CV_FOLDS = 5
 
-# Search space (optimisation metric: RMSE on the original ADR scale).
-# Paths follow your pipeline's step names: features -> prep -> model.
+
 PARAM_GRID = {
     "regressor__model__alpha": [1e-4, 1e-3, 1e-2, 1e-1, 1.0],
     "regressor__model__l1_ratio": [0.1, 0.5, 0.9],
@@ -61,9 +53,8 @@ def _cv():
     return KFold(n_splits=CV_FOLDS, shuffle=True, random_state=SEED)
 
 
-# --------------------------------------------------------------------------
-# Outliers: LocalOutlierFactor, fitted on TRAINING data only
-# --------------------------------------------------------------------------
+
+#LocalOutlierFactor on training data only
 def _lof_matrix(X, y):
     f = engineer_features(X)
     m = pd.DataFrame({
@@ -76,13 +67,11 @@ def _lof_matrix(X, y):
 
 
 def flag_outliers_lof(X, y, contamination, n_neighbors=50):
-    """Boolean mask, True = outlier."""
     lof = LocalOutlierFactor(n_neighbors=n_neighbors, contamination=contamination, n_jobs=-1)
     return lof.fit_predict(_lof_matrix(X, y)) == -1
 
 
 def inspect_outliers(X_train, y_train, contaminations=("auto", 0.01)):
-    """Inspection only: nothing is removed. Saves flagged training rows to CSV."""
     _make_dirs()
     print("Training rows:", len(X_train))
     print("\nTop 10 ADR:\n", y_train.sort_values(ascending=False).head(10).to_string())
@@ -98,9 +87,7 @@ def inspect_outliers(X_train, y_train, contaminations=("auto", 0.01)):
         print("Saved ->", out)
 
 
-# --------------------------------------------------------------------------
 # Metrics
-# --------------------------------------------------------------------------
 def regression_metrics(y_true, y_pred):
     mse = mean_squared_error(y_true, y_pred)
     return {"MAE": mean_absolute_error(y_true, y_pred), "MSE": mse,
@@ -131,9 +118,8 @@ def plot_diagnostics(y_true, y_pred, name):
     plt.close(fig)
 
 
-# --------------------------------------------------------------------------
+
 # Baseline, tuning, full run
-# --------------------------------------------------------------------------
 def run_baseline(X_train, y_train):
     model = make_regression_pipeline(LinearRegression())
     cv = cross_validate(model, X_train, y_train, cv=_cv(), scoring=SCORING, n_jobs=-1)
@@ -146,7 +132,7 @@ def run_tuning(X_train, y_train):
     gs = GridSearchCV(make_regression_pipeline(ElasticNet(max_iter=5000, random_state=SEED)),
                       PARAM_GRID, scoring=SCORING, refit="rmse", cv=_cv(), n_jobs=-1, verbose=1)
     t0 = time.time()
-    gs.fit(X_train, y_train)          # includes refit on the full training set
+    gs.fit(X_train, y_train)
     elapsed = time.time() - t0
     i, res = gs.best_index_, gs.cv_results_
     summary = {}
@@ -158,10 +144,9 @@ def run_tuning(X_train, y_train):
 
 
 def run_regression(Xr_train, Xr_test, yr_train, yr_test, contamination):
-    """Takes YOUR existing split. The test set is evaluated once, at the end."""
     _make_dirs()
     mask = flag_outliers_lof(Xr_train, yr_train, contamination)
-    X_train, y_train = Xr_train[~mask], yr_train[~mask]      # test set is NOT filtered
+    X_train, y_train = Xr_train[~mask], yr_train[~mask]
     print(f"LOF (contamination={contamination}) removed {mask.sum()} training rows; "
           f"{len(X_train)} remain. Test rows: {len(Xr_test)} (untouched)")
 
@@ -194,14 +179,11 @@ def run_regression(Xr_train, Xr_test, yr_train, yr_test, contamination):
 
 
 def lof_clean(X_train, y_train, contamination=0.01):
-    """Same LOF-cleaned training set used by run_regression."""
     mask = flag_outliers_lof(X_train, y_train, contamination)
     return X_train[~mask], y_train[~mask]
 
 
 def explained_variance(X_train, thresholds=(0.90, 0.95, 0.99)):
-    """Fit features + prep, then a full PCA (training data only).
-    Returns (variance table, components needed per threshold, n features after prep)."""
     inner = make_regression_pipeline(LinearRegression()).regressor   # features -> prep -> model
     Z = Pipeline(inner.steps[:2]).fit_transform(X_train)             # features -> prep
     ratio = PCA(random_state=SEED).fit(Z).explained_variance_ratio_
@@ -238,7 +220,6 @@ def make_pca_regression_pipeline(model, n_components):
 
 
 def run_pca_cv(X_train, y_train, model_name, model, n_components=None):
-    """5-fold CV for one model, with (n_components) or without (None) PCA."""
     est = (make_regression_pipeline(model) if n_components is None
            else make_pca_regression_pipeline(model, n_components))
     cv = cross_validate(est, X_train, y_train, cv=_cv(), scoring=SCORING, n_jobs=-1)
