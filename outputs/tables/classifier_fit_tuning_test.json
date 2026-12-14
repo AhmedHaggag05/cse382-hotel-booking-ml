@@ -1,0 +1,87 @@
+{
+  "selected": {
+    "max_depth": 6,
+    "min_child_weight": 20,
+    "reg_lambda": 10.0,
+    "n_trees": 469,
+    "learning_rate": 0.05,
+    "subsample": 0.8,
+    "colsample_bytree": 0.6
+  },
+  "validation": {
+    "train_roc_auc": 0.8705455726517397,
+    "val_roc_auc": 0.8407589784966225,
+    "auc_gap": 0.029786594155117196
+  },
+  "test": {
+    "threshold": 0.296011745929718,
+    "accuracy": 0.724730173627405,
+    "precision": 0.526386748844376,
+    "recall": 0.852198316183349,
+    "f1": 0.6507917609239195,
+    "roc_auc": 0.839781261084021,
+    "pr_auc": 0.6892022032065999
+  },
+  "features": {
+    "source_columns": [
+      "LeadTime",
+      "ArrivalDateYear",
+      "ArrivalDateMonth",
+      "ArrivalDateWeekNumber",
+      "ArrivalDateDayOfMonth",
+      "StaysInWeekendNights",
+      "StaysInWeekNights",
+      "Adults",
+      "Children",
+      "Babies",
+      "Meal",
+      "Country",
+      "MarketSegment",
+      "DistributionChannel",
+      "IsRepeatedGuest",
+      "PreviousCancellations",
+      "PreviousBookingsNotCanceled",
+      "ReservedRoomType",
+      "Agent",
+      "Company",
+      "CustomerType"
+    ],
+    "log_scaled": [
+      "LeadTime",
+      "TotalNights",
+      "StaysInWeekendNights",
+      "StaysInWeekNights",
+      "PreviousCancellations",
+      "PreviousBookingsNotCanceled"
+    ],
+    "scaled": [
+      "ArrivalDateYear",
+      "ArrivalDateWeekNumber",
+      "Adults",
+      "Children",
+      "Babies",
+      "TotalGuests"
+    ],
+    "binary": [
+      "IsRepeatedGuest",
+      "HasCompany"
+    ],
+    "one_hot": [
+      "Meal",
+      "MarketSegment",
+      "DistributionChannel",
+      "ReservedRoomType",
+      "CustomerType",
+      "ArrivalDateMonth",
+      "ArrivalDayOfWeek"
+    ],
+    "one_hot_rare_grouped": [
+      "Country",
+      "Agent"
+    ],
+    "dropped": [
+      "ADR",
+      "DepositType"
+    ]
+  }
+}
