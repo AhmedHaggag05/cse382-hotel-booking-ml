@@ -17,7 +17,6 @@ from scipy import sparse
 from scipy.sparse.csgraph import connected_components
 from sklearn.neighbors import NearestNeighbors
 from sklearn.pipeline import Pipeline
-
 import src.preprocessing as pre
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -27,19 +26,17 @@ FIGURES_DIR = ROOT / "outputs" / "figures"
 
 SEED = 42
 
-# ---- search space -------------------------------------------------------
+
 MIN_SAMPLES_LIST = [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50]
 METRICS = ("euclidean", "manhattan")
-KDIST_MS = (5, 10, 20, 50)          # min_samples values used for the k-distance plots
-N_EPS = 30                          # eps values per metric in search A
-
-# ---- a run is VALID (allowed to win) only if ----------------------------
+KDIST_MS = (5, 10, 20, 50)
+N_EPS = 30
+# a run is valid only if
 MIN_CLUSTERS, MAX_CLUSTERS = 2, 15
 MAX_NOISE_PCT = 30.0
-MAX_LARGEST_SHARE_PCT = 90.0        # biggest cluster's share of the non-noise points (set 100 to disable)
-
-SILHOUETTE_SAMPLE = 5000            # silhouette / Davies-Bouldin are computed on a sample
-MAX_AVG_NEIGHBORS = 1500            # eps larger than this is skipped (everything would merge anyway)
+MAX_LARGEST_SHARE_PCT = 90.0
+SILHOUETTE_SAMPLE = 5000
+MAX_AVG_NEIGHBORS = 1500
 
 
 def _make_dirs():
@@ -47,18 +44,15 @@ def _make_dirs():
         d.mkdir(parents=True, exist_ok=True)
 
 
-# --------------------------------------------------------------------------
-# 1. Prepare the data
-# --------------------------------------------------------------------------
+
+
 def dbscan_prepare(df):
-    """Clustering features -> numeric matrix -> unique rows with weights (counts)."""
     X = pre.get_clustering_data(df)
     ok = X["ADR"] > -1                                   # log1p needs ADR > -1
     if (~ok).any():
         print(f"Dropping {(~ok).sum()} rows with ADR <= -1 (log1p is undefined for them)")
     X = X[ok]
 
-    # features -> prep (scaling + one-hot) from YOUR clustering pipeline; no model step is needed
     pipe = Pipeline(pre.make_clustering_pipeline(DBSCAN()).steps[:2])
     Z = np.asarray(pipe.fit_transform(X), dtype=float)
     if np.isnan(Z).any():
@@ -74,9 +68,7 @@ def dbscan_prepare(df):
             "names": list(pipe.named_steps["prep"].get_feature_names_out())}
 
 
-# --------------------------------------------------------------------------
-# 2. k-distance plots -> eps range
-# --------------------------------------------------------------------------
+
 def _elbow(d):
     """Height of the bend of a sorted k-distance curve (point farthest below the diagonal)."""
     d = np.sort(d)
@@ -89,7 +81,6 @@ def _elbow(d):
 
 
 def dbscan_kdistance(prep, ms=KDIST_MS, metrics=METRICS):
-    """Sorted distance to the (m-1)-th neighbour (self excluded = DBSCAN's min_samples m)."""
     Z = prep["Z"]
     curves, elbows = {}, {}
     for metric in metrics:
@@ -121,7 +112,6 @@ def dbscan_plot_kdistance(curves, elbows, filename="clustering_dbscan_kdistance.
 
 
 def dbscan_eps_grid(elbows, n=N_EPS, lo_factor=0.5, hi_factor=2.0):
-    """n log-spaced eps values per metric, from half the lowest bend to twice the highest."""
     grid = {}
     for metric in dict.fromkeys(k[0] for k in elbows):
         e = [v for (mt, m), v in elbows.items() if mt == metric]
@@ -131,17 +121,13 @@ def dbscan_eps_grid(elbows, n=N_EPS, lo_factor=0.5, hi_factor=2.0):
     return grid
 
 
-# --------------------------------------------------------------------------
-# 3-5. Running and scoring DBSCAN
-# --------------------------------------------------------------------------
+
 def _is_valid(n_clusters, noise_pct, largest_pct):
     return (MIN_CLUSTERS <= n_clusters <= MAX_CLUSTERS and noise_pct <= MAX_NOISE_PCT
             and largest_pct <= MAX_LARGEST_SHARE_PCT)
 
 
 def _evaluate(prep, labels_u, metric, force_score=False):
-    """Label-free quality numbers. Silhouette / Davies-Bouldin only for valid runs
-    (or when force_score=True), on a sample of the non-noise bookings."""
     w = prep["w"]
     clustered = labels_u >= 0
     n_clusters = int(labels_u.max()) + 1 if clustered.any() else 0
@@ -169,13 +155,11 @@ def _evaluate(prep, labels_u, metric, force_score=False):
 
 
 def dbscan_fit(prep, eps, min_samples, metric="euclidean"):
-    """Plain sklearn DBSCAN on the unique rows, weighted by how often each row occurs."""
     return DBSCAN(eps=eps, min_samples=min_samples, metric=metric, n_jobs=-1).fit(
         prep["Zu"], sample_weight=prep["w"]).labels_
 
 
 def _graph_context(graph, w):
-    """Neighbour lists (CSR, no self entries) + weighted neighbourhood size of every unique row."""
     n = graph.shape[0]
     indptr, indices = graph.indptr, graph.indices
     rows = np.repeat(np.arange(n, dtype=np.int32), np.diff(indptr))
@@ -184,13 +168,6 @@ def _graph_context(graph, w):
 
 
 def _dbscan_from_context(ctx, min_samples):
-    """DBSCAN with sklearn's definition, vectorised:
-       core point   = weighted neighbourhood (itself included) >= min_samples
-       clusters     = connected groups of core points
-       border point = non-core point with a core neighbour (takes that neighbour's cluster)
-       noise (-1)   = everything else.
-    Core points, clusters and noise are identical to sklearn; a border point that touches
-    two clusters may be assigned differently (as it can also be between sklearn runs)."""
     n, indices, rows = ctx["n"], ctx["indices"], ctx["rows"]
     core = ctx["count"] >= min_samples
     labels = np.full(n, -1, dtype=int)
@@ -211,8 +188,6 @@ def _dbscan_from_context(ctx, min_samples):
 
 
 def dbscan_fit_final(prep, eps, min_samples, metric="euclidean"):
-    """Final model: plain sklearn DBSCAN when the setting is light, the vectorised version when it is
-    dense (sklearn becomes extremely slow there). Returns (labels, method)."""
     nn = NearestNeighbors(metric=metric, n_jobs=-1).fit(prep["Zu"])
     avg = _avg_neighbors(nn, prep["Zu"], eps)
     if avg <= 300:
@@ -238,8 +213,6 @@ def _avg_neighbors(nn, Zu, eps, n=1000):
 
 
 def dbscan_run_cells(prep, cells, stage, time_budget_s=None):
-    """cells: {(metric, eps): [min_samples, ...]}. For every (metric, eps) the neighbour graph
-    is built ONCE and reused for all min_samples values (this is what makes a wide grid fast)."""
     Zu, w = prep["Zu"], prep["w"]
     nns, dense_from, rows = {}, {}, []
     t_start = time.time()
@@ -267,7 +240,6 @@ def dbscan_run_cells(prep, cells, stage, time_budget_s=None):
 
 
 def dbscan_select(results, top=1):
-    """Best VALID runs: highest silhouette, ties broken by lower Davies-Bouldin."""
     valid = results[results["valid"]].dropna(subset=["silhouette"])
     if valid.empty:
         return None
@@ -275,7 +247,6 @@ def dbscan_select(results, top=1):
 
 
 def dbscan_refine_cells(results_a, ms_list, top=5, n_eps=12, span=0.3):
-    """Finer eps steps (+/- span) around the best `top` settings of search A."""
     best = dbscan_select(results_a, top)
     cells = {}
     if best is None:
@@ -288,11 +259,8 @@ def dbscan_refine_cells(results_a, ms_list, top=5, n_eps=12, span=0.3):
     return {k: sorted(v) for k, v in sorted(cells.items())}
 
 
-# --------------------------------------------------------------------------
-# 6-7. Figures, profiles
-# --------------------------------------------------------------------------
+
 def dbscan_plot_heatmaps(results, prefix="clustering_dbscan_grid"):
-    """Search-A grid: silhouette (valid runs only), number of clusters, noise % per (eps, min_samples)."""
     _make_dirs()
     A = results[results["Stage"] == "A"]
     for metric in A["Metric"].unique():
@@ -315,7 +283,6 @@ def dbscan_plot_heatmaps(results, prefix="clustering_dbscan_grid"):
 
 
 def dbscan_plot_clusters(prep, labels_full, filename="clustering_dbscan_pca_clusters.png"):
-    """2D PCA picture (noise in grey) and a cluster-size chart."""
     _make_dirs()
     Z = prep["Z"]
     xy = PCA(n_components=2, random_state=SEED).fit_transform(Z)
@@ -342,7 +309,6 @@ def _mode(s):
 
 
 def dbscan_profile(prep, labels_full):
-    """What each cluster looks like. Cancellation rate is a POST-HOC check, never used for fitting."""
     X = pre.engineer_features(prep["X"]).copy()
     X["Cluster"] = labels_full
     if "IsCanceled" in prep["df_rows"].columns:
@@ -361,11 +327,7 @@ def dbscan_profile(prep, labels_full):
     return prof.round(2)
 
 
-# --------------------------------------------------------------------------
-# The one call
-# --------------------------------------------------------------------------
 def dbscan_run_all(df, n_eps=N_EPS, min_samples_list=None, top=5, n_refine_eps=12, time_budget_s=None):
-    """Prepare -> k-distance -> baseline -> search A -> search B -> select -> final fit -> outputs."""
     _make_dirs()
     ms_list = list(min_samples_list or MIN_SAMPLES_LIST)
 
