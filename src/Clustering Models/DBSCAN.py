@@ -27,9 +27,13 @@ FIGURES_DIR = ROOT / "outputs" / "figures"
 SEED = 42
 
 
-MIN_SAMPLES_LIST = [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50]
+MIN_SAMPLES_LIST = [
+    3, 5, 8, 10, 15, 20, 25, 30, 35, 40, 45, 50,
+    75, 90, 125, 150, 175, 200, 240, 275, 300,
+    350, 400, 450, 500, 550, 600
+]
 METRICS = ("euclidean", "manhattan")
-KDIST_MS = (5, 10, 20, 50)
+KDIST_MS = [5, 15, 35, 50, 90, 175, 240, 350, 450, 600]
 N_EPS = 30
 # a run is valid only if
 MIN_CLUSTERS, MAX_CLUSTERS = 2, 15
@@ -325,6 +329,35 @@ def dbscan_profile(prep, labels_full):
     if "IsCanceled" in X.columns:
         prof["Cancel_rate_%_posthoc"] = 100 * g["IsCanceled"].mean()
     return prof.round(2)
+
+def dbscan_stability_check(prep, best):
+    eps = float(best["eps"])
+    ms = int(best["min_samples"])
+    metric = best["Metric"]
+
+    eps_values = [round(eps - 0.05, 4), eps, round(eps + 0.05, 4)]
+    ms_values = [max(2, ms - 25), ms, ms + 25]
+
+    cells = {
+        (metric, e): [m for m in ms_values if (e, m) != (eps, ms)]
+        for e in eps_values
+    }
+
+    stability = dbscan_run_cells(prep, cells, "stability", None)
+
+    if not stability.empty:
+        stability["same_cluster_count"] = (
+            stability["n_clusters"] == int(best["n_clusters"])
+        )
+
+        stability.to_csv(
+            TABLES_DIR / "clustering_dbscan_stability.csv",
+            index=False
+        )
+
+        print("Stability check:\n", stability.to_string(index=False))
+
+    return stability
 
 
 def dbscan_run_all(df, n_eps=N_EPS, min_samples_list=None, top=5, n_refine_eps=12, time_budget_s=None):
