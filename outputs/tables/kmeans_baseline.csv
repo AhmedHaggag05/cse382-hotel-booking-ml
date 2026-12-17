@@ -1,0 +1,2 @@
+model,config,n_rows,n_features,inertia,silhouette,davies_bouldin,calinski_harabasz,min_cluster_pct,fit_time_s,params
+KMeans,baseline,53274,22,77450.94758626298,0.2197376867951697,1.314200765213343,15762.73071080605,1.916507114164508,1.0320470333099365,"{""n_clusters"": 8, ""init"": ""k-means++"", ""n_init"": ""auto"", ""random_state"": 42}"

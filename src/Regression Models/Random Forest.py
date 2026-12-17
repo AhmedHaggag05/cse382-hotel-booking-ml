@@ -1,29 +1,33 @@
+import json
 import time
 from pathlib import Path
 
 import joblib
 import numpy as np
-import pandas as pd
+from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.decomposition import PCA
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import KFold, RandomizedSearchCV, cross_val_score
 from sklearn.pipeline import Pipeline
-from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.preprocessing import FunctionTransformer
 
 # Import preprocessing tools from preprocessing file
 from src.preprocessing import (
+    Configuration,
+    cat_block,
+    engineer_features,
     get_regression_split,
     load_clean_data,
     make_regression_pipeline,
     num_block,
-    cat_block,
-    engineer_features,
-    Configuration
 )
 
 # Global settings
+ROOT = Path(__file__).resolve().parents[2]
+ARTIFACTS_DIR = ROOT / "artifacts"
+BEST_PARAMS_PATH = ARTIFACTS_DIR / "rf_best_params.json"
+
 N_TREES_FINAL = 300
 N_TREES_SEARCH = 100
 SEARCH_SAMPLE_SIZE = 20000
@@ -41,22 +45,27 @@ print(f"ADR train range: {yr_train.min():.2f} to {yr_train.max():.2f}\n")
 
 
 def make_regression_pipeline_pca(model, n_components=0.95, scale=True):
-    # Creates a regression pipeline incorporating PCA right after ColumnTransformer preprocessing.
-    c = Configuration['regression']
-    prep = ColumnTransformer([
-        ('num_log', num_block(True, scale), c['num_log']),
-        ('num_plain', num_block(False, scale), c['num_plain']),
-        ('binary', 'passthrough', c['binary']),
-        ('cat_low', cat_block(False), c['category_low']),
-        ('cat_high', cat_block(True), c['category_high']),
-    ], remainder='drop')
+    """Create a regression pipeline incorporating PCA right after preprocessing."""
+    c = Configuration["regression"]
+    prep = ColumnTransformer(
+        [
+            ("num_log", num_block(True, scale), c["num_log"]),
+            ("num_plain", num_block(False, scale), c["num_plain"]),
+            ("binary", "passthrough", c["binary"]),
+            ("cat_low", cat_block(False), c["category_low"]),
+            ("cat_high", cat_block(True), c["category_high"]),
+        ],
+        remainder="drop",
+    )
 
-    pipe = Pipeline([
-        ('features', FunctionTransformer(engineer_features)),
-        ('prep', prep),
-        ('pca', PCA(n_components=n_components, random_state=RANDOM_STATE)),
-        ('model', model)
-    ])
+    pipe = Pipeline(
+        [
+            ("features", FunctionTransformer(engineer_features)),
+            ("prep", prep),
+            ("pca", PCA(n_components=n_components, random_state=RANDOM_STATE)),
+            ("model", model),
+        ]
+    )
     return TransformedTargetRegressor(regressor=pipe, func=np.log1p, inverse_func=np.expm1)
 
 
@@ -92,9 +101,8 @@ def baseline_random_forest():
     print(f"RMSE : {rmse:.4f}  (RMSE/MAE = {rmse / mae:.2f})")
     print(f"R²   : {r2:.4f}")
 
-    artifacts_dir = Path("artifacts")
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
-    artifact_path = artifacts_dir / "rf_regression_baseline.pkl"
+    ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
+    artifact_path = ARTIFACTS_DIR / "rf_regression_baseline.pkl"
 
     joblib.dump(rf_pipeline, artifact_path)
     print(f"\nBaseline model artifact saved successfully to {artifact_path}")
@@ -110,13 +118,14 @@ def pca_random_forest_baseline():
         variance_label = f"{PCA_VARIANCE:.0%} of the variance"
     print(f"PCA keeps {variance_label}")
 
-
     rf_pca_baseline = RandomForestRegressor(
         random_state=RANDOM_STATE,
         n_jobs=-1,
     )
 
-    pca_pipeline = make_regression_pipeline_pca(rf_pca_baseline, n_components=PCA_VARIANCE, scale=True)
+    pca_pipeline = make_regression_pipeline_pca(
+        rf_pca_baseline, n_components=PCA_VARIANCE, scale=True
+    )
 
     print("Running 5-fold shuffled cross-validation for PCA baseline model...")
     cv_strategy = KFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
@@ -130,9 +139,11 @@ def pca_random_forest_baseline():
     print("\nFitting PCA pipeline on full training data...")
     pca_pipeline.fit(Xr_train, yr_train)
 
-    fitted_pca = pca_pipeline.regressor_.named_steps['pca']
-    print(f"PCA selected {fitted_pca.n_components_} components "
-          f"({fitted_pca.explained_variance_ratio_.sum():.2%} of the variance).")
+    fitted_pca = pca_pipeline.regressor_.named_steps["pca"]
+    print(
+        f"PCA selected {fitted_pca.n_components_} components "
+        f"({fitted_pca.explained_variance_ratio_.sum():.2%} of the variance)."
+    )
 
     y_pred = pca_pipeline.predict(Xr_test)
 
@@ -145,9 +156,8 @@ def pca_random_forest_baseline():
     print(f"RMSE : {rmse:.4f}  (RMSE/MAE = {rmse / mae:.2f})")
     print(f"R²   : {r2:.4f}")
 
-    artifacts_dir = Path("artifacts")
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
-    artifact_path = artifacts_dir / "rf_regression_pca_baseline.pkl"
+    ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
+    artifact_path = ARTIFACTS_DIR / "rf_regression_pca_baseline.pkl"
 
     joblib.dump(pca_pipeline, artifact_path)
     print(f"\nPCA baseline model artifact saved successfully to {artifact_path}")
@@ -201,6 +211,11 @@ def tuned_random_forest():
         k.replace("regressor__model__", ""): v for k, v in best_params.items()
     }
 
+    ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
+    with BEST_PARAMS_PATH.open("w", encoding="utf-8") as f:
+        json.dump(cleaned_params, f, indent=2)
+    print(f"Saved best tuned parameters to {BEST_PARAMS_PATH}")
+
     final_tuned_rf = RandomForestRegressor(
         n_estimators=N_TREES_FINAL, random_state=RANDOM_STATE, n_jobs=-1, **cleaned_params
     )
@@ -227,17 +242,16 @@ def tuned_random_forest():
     print(f"RMSE : {rmse:.4f}  (RMSE/MAE = {rmse / mae:.2f})")
     print(f"R²   : {r2:.4f}")
 
-    artifacts_dir = Path("artifacts")
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
-    artifact_path = artifacts_dir / "rf_regression_tuned.pkl"
+    artifact_path = ARTIFACTS_DIR / "rf_regression_tuned.pkl"
 
     joblib.dump(final_pipeline, artifact_path)
     print(f"\nTuned model artifact saved successfully to {artifact_path}")
     print(f"Tuning + final training finished in {(time.time() - start) / 60:.1f} min\n")
+    return cleaned_params
 
 
-def pca_random_forest_pretrained():
-    print("--- Training PCA-Enhanced Random Forest (Pre-tuned Parameters) ---")
+def pca_random_forest_pretrained(tuned_params=None):
+    print("--- Training PCA-Enhanced Random Forest (Tuned Parameters) ---")
     start = time.time()
     if PCA_VARIANCE is None:
         variance_label = "all components (rotation only, no variance dropped)"
@@ -245,34 +259,45 @@ def pca_random_forest_pretrained():
         variance_label = f"{PCA_VARIANCE:.0%} of the variance"
     print(f"PCA keeps {variance_label}")
 
-    # Reuse the best parameters found by the tuning run on the standard (non-PCA) pipeline
+    if tuned_params is None:
+        if BEST_PARAMS_PATH.exists():
+            with BEST_PARAMS_PATH.open("r", encoding="utf-8") as f:
+                tuned_params = json.load(f)
+            print(f"Loaded tuned parameters from {BEST_PARAMS_PATH}: {tuned_params}")
+        else:
+            raise ValueError(
+                f"No tuned_params passed and {BEST_PARAMS_PATH} not found. "
+                "Run tuned_random_forest() first or pass tuned_params explicitly."
+            )
+
     rf_pca_model = RandomForestRegressor(
         n_estimators=N_TREES_FINAL,
-        max_depth=None,
-        max_features=0.8,
-        min_samples_split=2,
-        min_samples_leaf=1,
         random_state=RANDOM_STATE,
-        n_jobs=-1
+        n_jobs=-1,
+        **tuned_params,
     )
 
-    pca_pipeline = make_regression_pipeline_pca(rf_pca_model, n_components=PCA_VARIANCE, scale=True)
+    pca_pipeline = make_regression_pipeline_pca(
+        rf_pca_model, n_components=PCA_VARIANCE, scale=True
+    )
 
-    print("Running 5-fold shuffled cross-validation for PCA pre-tuned model...")
+    print("Running 5-fold shuffled cross-validation for PCA tuned model...")
     cv_strategy = KFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
 
     cv_scores = cross_val_score(
         pca_pipeline, Xr_train, yr_train, cv=cv_strategy, scoring="r2", n_jobs=1
     )
-    print(f"PCA Pre-tuned CV R² Scores: {cv_scores}")
-    print(f"Mean PCA Pre-tuned CV R²  : {cv_scores.mean():.4f} (+/- {cv_scores.std() * 2:.4f})")
+    print(f"PCA Tuned CV R² Scores: {cv_scores}")
+    print(f"Mean PCA Tuned CV R²  : {cv_scores.mean():.4f} (+/- {cv_scores.std() * 2:.4f})")
 
     print("\nFitting PCA pipeline on full training data...")
     pca_pipeline.fit(Xr_train, yr_train)
 
-    fitted_pca = pca_pipeline.regressor_.named_steps['pca']
-    print(f"PCA selected {fitted_pca.n_components_} components "
-          f"({fitted_pca.explained_variance_ratio_.sum():.2%} of the variance).")
+    fitted_pca = pca_pipeline.regressor_.named_steps["pca"]
+    print(
+        f"PCA selected {fitted_pca.n_components_} components "
+        f"({fitted_pca.explained_variance_ratio_.sum():.2%} of the variance)."
+    )
 
     y_pred = pca_pipeline.predict(Xr_test)
 
@@ -280,22 +305,21 @@ def pca_random_forest_pretrained():
     rmse = np.sqrt(mean_squared_error(yr_test, y_pred))
     r2 = r2_score(yr_test, y_pred)
 
-    print("\n--- PCA Pre-tuned Random Forest Test-Set Performance ---")
+    print("\n--- PCA Tuned Random Forest Test-Set Performance ---")
     print(f"MAE  : {mae:.4f}")
     print(f"RMSE : {rmse:.4f}  (RMSE/MAE = {rmse / mae:.2f})")
     print(f"R²   : {r2:.4f}")
 
-    artifacts_dir = Path("artifacts")
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
-    artifact_path = artifacts_dir / "rf_regression_pca_pretrained.pkl"
+    ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
+    artifact_path = ARTIFACTS_DIR / "rf_regression_pca_tuned.pkl"
 
     joblib.dump(pca_pipeline, artifact_path)
-    print(f"\nPCA pre-tuned model artifact saved successfully to {artifact_path}")
+    print(f"\nPCA tuned model artifact saved successfully to {artifact_path}")
     print(f"Finished in {(time.time() - start) / 60:.1f} min\n")
 
 
 if __name__ == "__main__":
     baseline_random_forest()
     pca_random_forest_baseline()
-    tuned_random_forest()
-    pca_random_forest_pretrained()
+    best_tuned_params = tuned_random_forest()
+    pca_random_forest_pretrained(best_tuned_params)
