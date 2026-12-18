@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#152923">
+  <title>City Hotel · Model Lab</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside class="rail" aria-label="Project navigation">
+      <a class="brand" href="#models">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>City Hotel<small>Model Lab</small></span>
+      </a>
+      <nav aria-label="Dashboard">
+        <a href="#models" aria-current="page"><span aria-hidden="true">◫</span> Model results</a>
+        <a href="#preprocessing"><span aria-hidden="true">▤</span> Preprocessing</a>
+        <a href="#prediction"><span aria-hidden="true">▷</span> Try a booking</a>
+      </nav>
+      <div class="rail-footer">CSE382 · Machine Learning</div>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <section id="models" class="view" aria-labelledby="models-title">
+        <header class="page-header">
+          <p class="context">City Hotel / H2 Dataset</p>
+          <h1 id="models-title" tabindex="-1">Model results</h1>
+          <p>Compare 9 baseline models with their 9 tuned counterparts across classification, regression, and clustering.</p>
+        </header>
+        <div id="model-state" role="status">Loading model results…</div>
+        <div id="model-content" hidden>
+          <div class="model-controls">
+            <div class="filters" aria-label="Filter by task">
+              <button type="button" data-task="All" aria-pressed="true">All models</button>
+              <button type="button" data-task="Classification" aria-pressed="false">Classification</button>
+              <button type="button" data-task="Regression" aria-pressed="false">Regression</button>
+              <button type="button" data-task="Clustering" aria-pressed="false">Clustering</button>
+            </div>
+            <label class="model-picker">Model <select id="model-select"></select></label>
+          </div>
+          <div id="model-detail"></div>
+        </div>
+      </section>
+
+      <section id="preprocessing" class="view" aria-labelledby="preprocessing-title" hidden>
+        <header class="page-header">
+          <p class="context">City Hotel / H2 Dataset</p>
+          <h1 id="preprocessing-title" tabindex="-1">Preprocessing</h1>
+          <p>Explore the diagrams generated while preparing and inspecting the H2 booking data.</p>
+        </header>
+        <div id="diagram-state" role="status"></div>
+        <div id="diagrams" class="gallery"></div>
+      </section>
+
+      <section id="prediction" class="view" aria-labelledby="prediction-title" hidden>
+        <header class="page-header">
+          <p class="context">City Hotel / H2 Dataset</p>
+          <h1 id="prediction-title" tabindex="-1">Try a booking</h1>
+          <p>Edit the example booking and run the available saved models on it.</p>
+        </header>
+        <div id="booking-state" role="status">Loading example booking…</div>
+        <div class="lab" id="lab" hidden>
+          <form id="booking-form" class="panel booking-panel">
+            <h2>Booking details</h2>
+            <div id="booking-fields"></div>
+            <div class="actions">
+              <button type="submit" class="primary" id="run-models">Run models <span aria-hidden="true">→</span></button>
+              <button type="reset" class="secondary">Reset example</button>
+            </div>
+            <p id="booking-error" role="alert" class="error" hidden></p>
+          </form>
+          <section class="panel prediction-panel" aria-labelledby="prediction-results-title">
+            <h2 id="prediction-results-title">Predictions</h2>
+            <p id="prediction-status" role="status">Run the models to see predictions for this booking.</p>
+            <div id="prediction-results"></div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
