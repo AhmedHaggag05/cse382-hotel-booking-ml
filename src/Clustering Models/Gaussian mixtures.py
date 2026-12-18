@@ -10,7 +10,7 @@ import pandas as pd
 import sklearn
 from sklearn.decomposition import PCA
 from sklearn.exceptions import ConvergenceWarning
-from sklearn.metrics import davies_bouldin_score, silhouette_score
+from sklearn.metrics import davies_bouldin_score, pairwise_distances, silhouette_score
 from sklearn.mixture import GaussianMixture
 from sklearn.model_selection import train_test_split
 from threadpoolctl import threadpool_limits
@@ -29,10 +29,10 @@ from matplotlib import pyplot as plt
 RANDOM_SEED = 42
 HOLDOUT_FRACTION = 0.2
 VALIDATION_FRACTION = 0.25
-COMPONENT_COUNTS = (2, 3, 4, 5, 6, 8)
-COVARIANCE_TYPES = ("diag", "tied")
-BASELINE = (3, "diag")
-COVARIANCE_REGULARIZATION = 1e-3
+COMPONENT_COUNTS = tuple(range(2, 11))
+COVARIANCE_TYPES = ("diag", "tied", "spherical", "full")
+COVARIANCE_REGULARIZATIONS = (1e-3, 1e-4, 1e-2, 1e-1)
+BASELINE = (3, "diag", 1e-3)
 MIN_VALIDATION_CLUSTER_SHARE = 0.01
 SILHOUETTE_SAMPLE_SIZE = 2_000
 PLOT_SAMPLE_SIZE = 3_500
@@ -40,25 +40,34 @@ GMM_INITIALIZATIONS = 2
 GMM_MAX_ITERATIONS = 200
 
 
-def _make_mixture(n_components, covariance_type):
+def _make_mixture(n_components, covariance_type, reg_covar=BASELINE[2]):
     return GaussianMixture(
         n_components=n_components,
         covariance_type=covariance_type,
-        reg_covar=COVARIANCE_REGULARIZATION,
+        reg_covar=reg_covar,
         n_init=GMM_INITIALIZATIONS,
         max_iter=GMM_MAX_ITERATIONS,
         random_state=RANDOM_SEED,
     )
 
 
-def _cluster_metrics(model, features, labels):
-    sample_size = min(len(features), SILHOUETTE_SAMPLE_SIZE)
-    sample = np.random.default_rng(RANDOM_SEED).choice(len(features), sample_size, replace=False)
+def _silhouette_indices(size):
+    return np.random.default_rng(RANDOM_SEED).choice(
+        size, min(size, SILHOUETTE_SAMPLE_SIZE), replace=False,
+    )
+
+
+def _cluster_metrics(model, features, labels, validation_sample=None):
+    sample = _silhouette_indices(len(labels)) if validation_sample is None else validation_sample[0]
+    sample_size = len(sample)
     counts = np.bincount(labels, minlength=model.n_components)
     sample_labels = labels[sample]
     silhouette = None
     if 1 < len(np.unique(sample_labels)) < sample_size:
-        silhouette = float(silhouette_score(features[sample], sample_labels))
+        if validation_sample is None:
+            silhouette = float(silhouette_score(features[sample], sample_labels))
+        else:
+            silhouette = float(silhouette_score(validation_sample[1], sample_labels, metric="precomputed"))
     davies_bouldin = None
     if 1 < np.count_nonzero(counts) < len(features):
         davies_bouldin = float(davies_bouldin_score(features, labels))
@@ -72,33 +81,58 @@ def _cluster_metrics(model, features, labels):
     }
 
 
-def _select_mixture(train):
+def _score_candidate(params, development, validation, validation_sample):
+    n_components, covariance_type, reg_covar = params
+    row = {
+        "n_components": n_components,
+        "covariance_type": covariance_type,
+        "reg_covar": reg_covar,
+        "baseline": params == BASELINE,
+    }
+    mixture = _make_mixture(*params)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        try:
+            mixture.fit(development)
+        except (np.linalg.LinAlgError, ValueError) as exc:
+            covariance_failure = isinstance(exc, np.linalg.LinAlgError) or (
+                "ill-defined empirical covariance" in str(exc)
+            )
+            if not covariance_failure:
+                raise
+            return {**row, "converged": False, "fit_error": str(exc)}
+    labels = mixture.predict(validation)
+    metrics = _cluster_metrics(mixture, validation, labels, validation_sample)
+    return {
+        **row,
+        "converged": bool(mixture.converged_),
+        "iterations": int(mixture.n_iter_),
+        **{f"validation_{metric}": value for metric, value in metrics.items()
+           if metric != "cluster_counts"},
+    }
+
+
+def _select_mixture(train, *, jobs):
     development, validation = train_test_split(
         train, test_size=VALIDATION_FRACTION, random_state=RANDOM_SEED
     )
     feature_steps = make_clustering_pipeline(_make_mixture(*BASELINE), cap_adr=True)[:-1]
     development_features = feature_steps.fit_transform(development)
     validation_features = feature_steps.transform(validation)
+    sample = _silhouette_indices(len(validation))
+    sampled_features = validation_features[sample]
+    distances = pairwise_distances(sampled_features)
+    validation_sample = (sample, distances)
 
-    rows = []
-    for n_components, covariance_type in product(COMPONENT_COUNTS, COVARIANCE_TYPES):
-        mixture = _make_mixture(n_components, covariance_type)
-        # Track unsuccessful convergence in the comparison rather than selecting it.
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", ConvergenceWarning)
-            mixture.fit(development_features)
-        labels = mixture.predict(validation_features)
-        metrics = _cluster_metrics(mixture, validation_features, labels)
-        row = {
-            "n_components": n_components,
-            "covariance_type": covariance_type,
-            "baseline": (n_components, covariance_type) == BASELINE,
-            "converged": bool(mixture.converged_),
-            "iterations": int(mixture.n_iter_),
-            **{f"validation_{metric}": value for metric, value in metrics.items()
-               if metric != "cluster_counts"},
-        }
-        rows.append(row)
+    configurations = product(COMPONENT_COUNTS, COVARIANCE_TYPES, COVARIANCE_REGULARIZATIONS)
+    with joblib.parallel_config(backend="loky", inner_max_num_threads=1):
+        rows = joblib.Parallel(n_jobs=jobs, verbose=5)(
+            joblib.delayed(_score_candidate)(
+                params, development_features, validation_features, validation_sample,
+            )
+            for params in configurations
+        )
+
     eligible = [
         row for row in rows
         if row["converged"] and row["validation_silhouette"] is not None
@@ -112,6 +146,11 @@ def _select_mixture(train):
     return rows, selected, len(development), len(validation)
 
 
+def _most_common(series):
+    modes = series.mode()
+    return modes.iloc[0] if not modes.empty else None
+
+
 def _cluster_profiles(holdout, labels, confidence):
     profiles = engineer_features(holdout).assign(cluster=labels, posterior_confidence=confidence)
     return profiles.groupby("cluster").agg(
@@ -121,8 +160,8 @@ def _cluster_profiles(holdout, labels, confidence):
         median_nights=("TotalNights", "median"),
         median_guests=("TotalGuests", "median"),
         mean_posterior_confidence=("posterior_confidence", "mean"),
-        most_common_market_segment=("MarketSegment", lambda column: column.mode().iloc[0]),
-        most_common_customer_type=("CustomerType", lambda column: column.mode().iloc[0]),
+        most_common_market_segment=("MarketSegment", _most_common),
+        most_common_customer_type=("CustomerType", _most_common),
     )
 
 
@@ -166,16 +205,17 @@ def run_gmm_baseline():
 
 
 @threadpool_limits.wrap(limits=1)
-def train_gmm_clustering():
+def train_gmm_clustering(*, jobs=4):
     """Tune on training bookings, then evaluate and save the selected model."""
     bookings = get_clustering_data(load_clean_data(), cap_adr=False)
     train, holdout = train_test_split(
         bookings, test_size=HOLDOUT_FRACTION, random_state=RANDOM_SEED
     )
-    print("Comparing Gaussian mixture configurations on training data...", flush=True)
-    comparison, selected, development_rows, validation_rows = _select_mixture(train)
+    search_size = len(COMPONENT_COUNTS) * len(COVARIANCE_TYPES) * len(COVARIANCE_REGULARIZATIONS)
+    print(f"Comparing {search_size} Gaussian mixture configurations on training data...", flush=True)
+    comparison, selected, development_rows, validation_rows = _select_mixture(train, jobs=jobs)
     pipeline = make_clustering_pipeline(
-        _make_mixture(selected["n_components"], selected["covariance_type"]),
+        _make_mixture(selected["n_components"], selected["covariance_type"], selected["reg_covar"]),
         cap_adr=True,
     )
     pipeline.fit(train)
@@ -211,8 +251,13 @@ def train_gmm_clustering():
         "fixed_parameters": {
             "n_init": GMM_INITIALIZATIONS,
             "max_iter": GMM_MAX_ITERATIONS,
-            "reg_covar": COVARIANCE_REGULARIZATION,
             "min_validation_cluster_share": MIN_VALIDATION_CLUSTER_SHARE,
+        },
+        "search_configurations": len(comparison),
+        "search_space": {
+            "n_components": COMPONENT_COUNTS,
+            "covariance_type": COVARIANCE_TYPES,
+            "reg_covar": COVARIANCE_REGULARIZATIONS,
         },
         "baseline": next(row for row in comparison if row["baseline"]),
         "selected": selected,
@@ -226,5 +271,5 @@ def train_gmm_clustering():
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"
     )
     joblib.dump(pipeline, artifacts / "gmm_clustering.joblib")
-    print(f"Selected {model.n_components} components ({model.covariance_type} covariance)")
+    print(f"Selected {model.n_components} components ({model.covariance_type} covariance, reg_covar={model.reg_covar:g})")
     print(f"Held-out metrics: {json.dumps(metrics)}")

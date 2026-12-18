@@ -42,10 +42,10 @@ FIGURES_DIR = ROOT / "outputs" / "figures"
 ARTIFACTS_DIR = ROOT / "artifacts"
 
 # Clustering Scoring (Higher Silhouette and Calinski-Harabasz are better, lower Davies-Bouldin is better)
-def evaluate_clustering(X_prep, labels):
+def evaluate_clustering(X_prep, labels, *, silhouette_sample=SILHOUETTE_SAMPLE):
     sizes = pd.Series(labels).value_counts().sort_index()
     return {
-        "silhouette": silhouette_score(X_prep, labels, sample_size=SILHOUETTE_SAMPLE,
+        "silhouette": silhouette_score(X_prep, labels, sample_size=silhouette_sample,
                                        random_state=RANDOM_STATE),
         "davies_bouldin": davies_bouldin_score(X_prep, labels),
         "calinski_harabasz": calinski_harabasz_score(X_prep, labels),
