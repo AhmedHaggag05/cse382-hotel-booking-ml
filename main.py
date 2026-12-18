@@ -36,7 +36,7 @@ def main():
     tuned = commands.add_parser("tuned", help="Compare tuned models on H2.")
     tuned.add_argument("task", choices=(*TUNED, "clustering"))
     tuned.add_argument("--n-iter", type=positive_integer, help="Limit search candidates per supervised model.")
-    tuned.add_argument("--jobs", type=positive_integer, help="Parallel workers for supervised searches (default: 2).")
+    tuned.add_argument("--jobs", type=positive_integer, help="Parallel workers (default: 2 for supervised searches, 4 for clustering).")
     args = parser.parse_args()
     if args.command is None:
         parser.print_help()
@@ -44,10 +44,10 @@ def main():
 
     if args.command == "tuned":
         if args.task == "clustering":
-            if args.n_iter is not None or args.jobs is not None:
-                tuned.error("clustering uses a fixed grid and does not accept --n-iter or --jobs")
+            if args.n_iter is not None:
+                tuned.error("clustering uses a fixed grid and does not accept --n-iter")
             module = import_module(BASELINES["gmm"][0])
-            module.train_gmm_clustering()
+            module.train_gmm_clustering(jobs=args.jobs or 4)
             return
 
         from joblib import parallel_config
