@@ -28,7 +28,6 @@ FIGURES_DIR = ROOT / "outputs" / "figures"
 SEED = 42
 CV_FOLDS = 5
 
-# Search space (optimisation metric: ROC-AUC, 5-fold stratified CV on the training set).
 PARAM_DIST = {
     "model__max_depth": [3, 5, 8, 10, 15, 20, 30, None],
     "model__min_samples_leaf": [1, 5, 10, 20, 50, 100],
@@ -48,8 +47,7 @@ SCORING = {
     "pr_auc": "average_precision",
 }
 
-# Dimensionality-reduction options explored in stage 3.
-# LDA on a binary target gives at most 1 component (n_classes - 1).
+
 REDUCERS = {
     "pca90": lambda: [("pca", PCA(n_components=0.90, svd_solver="full", random_state=SEED))],
     "pca95": lambda: [("pca", PCA(n_components=0.95, svd_solver="full", random_state=SEED))],
@@ -70,11 +68,7 @@ def _cv():
     return StratifiedKFold(n_splits=CV_FOLDS, shuffle=True, random_state=SEED)
 
 
-# --------------------------------------------------------------------------
-# Pipelines (built on top of the project's make_classification_pipeline)
-# --------------------------------------------------------------------------
 def _base_pipeline(model, scale, drop_adr):
-    """features -> prep -> model. drop_adr removes ADR from the numeric features."""
     cfg = pre.Configuration["classification"]
     saved = cfg["num_log"]
     try:
@@ -86,7 +80,6 @@ def _base_pipeline(model, scale, drop_adr):
 
 
 def build_pipeline(model, reducer=None, drop_adr=False):
-    """reducer: None or a key of REDUCERS. PCA/LDA need scaled inputs, trees do not."""
     base = _base_pipeline(model, scale=reducer is not None, drop_adr=drop_adr)
     if reducer is None:
         return base
@@ -97,9 +90,6 @@ def new_tree():
     return DecisionTreeClassifier(random_state=SEED)
 
 
-# --------------------------------------------------------------------------
-# Metrics / CV helpers
-# --------------------------------------------------------------------------
 def cv_row(label, pipe, X, y, train_scores=False):
     cv = cross_validate(pipe, X, y, cv=_cv(), scoring=SCORING, n_jobs=-1,
                         return_train_score=train_scores)
@@ -147,7 +137,6 @@ def plot_test_diagnostics(model, X_test, y_test, tag):
 
 
 def plot_tree_views(model, tag, top=15):
-    """Feature importances + a shallow view of the tree (only when no PCA/LDA is used)."""
     if "pca" in model.named_steps or "lda" in model.named_steps:
         return
     _make_dirs()
@@ -168,9 +157,6 @@ def plot_tree_views(model, tag, top=15):
     plt.close(fig)
 
 
-# --------------------------------------------------------------------------
-# Stage 1: baseline (+ ADR check)
-# --------------------------------------------------------------------------
 def run_baseline(X_train, y_train, drop_adr=False):
     pipe = build_pipeline(new_tree(), None, drop_adr)
     row = cv_row("DecisionTree (baseline)", pipe, X_train, y_train, train_scores=True)
@@ -180,7 +166,6 @@ def run_baseline(X_train, y_train, drop_adr=False):
 
 
 def adr_check(X_train, y_train):
-    """Leakage-audit evidence: baseline CV with ADR kept vs dropped (training data only)."""
     rows = []
     for drop in (False, True):
         pipe = build_pipeline(new_tree(), None, drop)
@@ -189,15 +174,12 @@ def adr_check(X_train, y_train):
     return pd.DataFrame(rows)
 
 
-# --------------------------------------------------------------------------
-# Stage 2: tuning
-# --------------------------------------------------------------------------
 def run_tuning(X_train, y_train, drop_adr=False, reducer=None, n_iter=60):
     gs = RandomizedSearchCV(build_pipeline(new_tree(), reducer, drop_adr), PARAM_DIST,
                             n_iter=n_iter, scoring=SCORING, refit="roc_auc", cv=_cv(),
                             n_jobs=-1, random_state=SEED, verbose=1)
     t0 = time.time()
-    gs.fit(X_train, y_train)          # includes the refit on the full training set
+    gs.fit(X_train, y_train)
     elapsed = time.time() - t0
     i, res = gs.best_index_, gs.cv_results_
     row = {"Fit_time_s_mean": res["mean_fit_time"][i]}
@@ -215,7 +197,6 @@ def _save_table(rows, filename):
 
 
 def run_decision_tree(Xc_train, Xc_test, yc_train, yc_test, drop_adr=False, n_iter=60):
-    """Stages 1 + 2: baseline vs tuned, with the test set evaluated once for each."""
     _make_dirs()
     base_model, base_row, base_time = run_baseline(Xc_train, yc_train, drop_adr)
     gs, tuned_row, tuned_time = run_tuning(Xc_train, yc_train, drop_adr, None, n_iter)
@@ -240,11 +221,7 @@ def run_decision_tree(Xc_train, Xc_test, yc_train, yc_test, drop_adr=False, n_it
     return {"results": results, "gs": gs, "baseline": base_model, "tuned": gs.best_estimator_}
 
 
-# --------------------------------------------------------------------------
-# Stage 3: PCA / LDA exploration, then use the winner
-# --------------------------------------------------------------------------
 def explained_variance(X_train, drop_adr=False, thresholds=(0.90, 0.95, 0.99)):
-    """Full PCA on the scaled, encoded training features (fitted on training data only)."""
     pipe = _base_pipeline(new_tree(), scale=True, drop_adr=drop_adr)
     Z = Pipeline(pipe.steps[:2]).fit_transform(X_train)
     ratio = PCA(random_state=SEED).fit(Z).explained_variance_ratio_
@@ -271,8 +248,6 @@ def plot_explained_variance(table, needed, filename="classification_pca_explaine
 
 
 def explore_reducers(X_train, y_train, best_params, drop_adr=False, reducers=None):
-    """CV on the TRAINING set only: original features vs each PCA / LDA option, using the
-    tuned tree settings for a fair comparison. Sorted by CV ROC-AUC (the tuning metric)."""
     reducers = [None] + list(reducers if reducers is not None else REDUCERS)
     rows = []
     for r in reducers:
@@ -292,7 +267,6 @@ def explore_reducers(X_train, y_train, best_params, drop_adr=False, reducers=Non
 
 
 def run_with_reducer(Xc_train, Xc_test, yc_train, yc_test, reducer, drop_adr=False, n_iter=60):
-    """Use the chosen reducer: re-tune the tree on top of it and evaluate on the test set once."""
     _make_dirs()
     gs, row, t = run_tuning(Xc_train, yc_train, drop_adr, reducer, n_iter)
     print("Best params:", gs.best_params_)
