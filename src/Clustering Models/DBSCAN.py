@@ -28,13 +28,25 @@ SEED = 42
 
 
 MIN_SAMPLES_LIST = [
-    3, 5, 8, 10, 15, 20, 25, 30, 35, 40, 45, 50,
-    75, 90, 125, 150, 175, 200, 240, 275, 300,
-    350, 400, 450, 500, 550, 600
+    100, 175, 250, 300, 350, 400, 450, 500, 600
 ]
-METRICS = ("euclidean", "manhattan")
-KDIST_MS = [5, 15, 35, 50, 90, 175, 240, 350, 450, 600]
-N_EPS = 30
+
+METRICS = ("manhattan", "euclidean")
+
+KDIST_MS = [100, 175, 250, 300, 350, 400, 450, 500, 600]
+
+
+EPS_GRID = {
+    "manhattan": [
+        0.75, 0.85, 0.95, 1.05, 1.15,
+        1.25, 1.35, 1.425, 1.4735
+    ],
+    "euclidean": [
+        0.40, 0.45, 0.50, 0.55, 0.60,
+        0.65, 0.70, 0.75, 0.80, 0.85
+    ]
+}
+
 # a run is valid only if
 MIN_CLUSTERS, MAX_CLUSTERS = 2, 15
 MAX_NOISE_PCT = 30.0
@@ -114,15 +126,6 @@ def dbscan_plot_kdistance(curves, elbows, filename="clustering_dbscan_kdistance.
     fig.savefig(FIGURES_DIR / filename, dpi=300)
     plt.close(fig)
 
-
-def dbscan_eps_grid(elbows, n=N_EPS, lo_factor=0.5, hi_factor=2.0):
-    grid = {}
-    for metric in dict.fromkeys(k[0] for k in elbows):
-        e = [v for (mt, m), v in elbows.items() if mt == metric]
-        hi = hi_factor * max(e)
-        lo = max(lo_factor * min(e), 1e-3 * hi)
-        grid[metric] = np.geomspace(lo, hi, n)
-    return grid
 
 
 
@@ -250,17 +253,41 @@ def dbscan_select(results, top=1):
     return valid.sort_values(["silhouette", "davies_bouldin"], ascending=[False, True]).head(top)
 
 
-def dbscan_refine_cells(results_a, ms_list, top=5, n_eps=12, span=0.3):
-    best = dbscan_select(results_a, top)
+def dbscan_refine_cells(results_a):
     cells = {}
-    if best is None:
-        return cells
-    for _, r in best.iterrows():
-        j = ms_list.index(int(r["min_samples"]))
-        ms = ms_list[max(0, j - 1): j + 2]
-        for e in np.linspace(r["eps"] * (1 - span), r["eps"] * (1 + span), n_eps):
-            cells.setdefault((r["Metric"], float(e)), set()).update(ms)
-    return {k: sorted(v) for k, v in sorted(cells.items())}
+
+    for metric in METRICS:
+        subset = results_a[results_a["Metric"] == metric]
+
+        best = dbscan_select(subset, 1)
+
+        if best is None:
+            continue
+
+        row = best.iloc[0]
+
+        eps = float(row["eps"])
+        ms = int(row["min_samples"])
+
+        grid = EPS_GRID[metric]
+
+        ms_values = [
+            ms - 50,
+            ms - 25,
+            ms,
+            ms + 25,
+            ms + 50
+        ]
+
+        ms_values = sorted(set(m for m in ms_values if m >= 2))
+
+        for delta in [-0.04, -0.02, 0.02, 0.04]:
+            e = round(eps + delta, 5)
+
+            if 0 < e <= max(grid) and e not in grid:
+                cells[(metric, e)] = ms_values
+
+    return cells
 
 
 
@@ -330,61 +357,107 @@ def dbscan_profile(prep, labels_full):
         prof["Cancel_rate_%_posthoc"] = 100 * g["IsCanceled"].mean()
     return prof.round(2)
 
-def dbscan_stability_check(prep, best):
-    eps = float(best["eps"])
-    ms = int(best["min_samples"])
-    metric = best["Metric"]
-
-    eps_values = [round(eps - 0.05, 4), eps, round(eps + 0.05, 4)]
-    ms_values = [max(2, ms - 25), ms, ms + 25]
-
-    cells = {
-        (metric, e): [m for m in ms_values if (e, m) != (eps, ms)]
-        for e in eps_values
-    }
-
-    stability = dbscan_run_cells(prep, cells, "stability", None)
-
-    if not stability.empty:
-        stability["same_cluster_count"] = (
-            stability["n_clusters"] == int(best["n_clusters"])
-        )
-
-        stability.to_csv(
-            TABLES_DIR / "clustering_dbscan_stability.csv",
-            index=False
-        )
-
-        print("Stability check:\n", stability.to_string(index=False))
-
-    return stability
 
 
-def dbscan_run_all(df, n_eps=N_EPS, min_samples_list=None, top=5, n_refine_eps=12, time_budget_s=None):
+def dbscan_run_all(df, time_budget_s=None):
     _make_dirs()
-    ms_list = list(min_samples_list or MIN_SAMPLES_LIST)
+
+    ms_list = list(MIN_SAMPLES_LIST)
 
     prep = dbscan_prepare(df)
 
     curves, elbows = dbscan_kdistance(prep)
+
     dbscan_plot_kdistance(curves, elbows)
-    elbow_table = pd.Series(elbows).rename("elbow_eps").rename_axis(["metric", "min_samples"]).reset_index()
-    elbow_table.to_csv(TABLES_DIR / "clustering_dbscan_kdistance_elbows.csv", index=False)
+
+    elbow_table = (
+        pd.Series(elbows)
+        .rename("elbow_eps")
+        .rename_axis(["metric", "min_samples"])
+        .reset_index()
+    )
+
+    elbow_table.to_csv(
+        TABLES_DIR / "clustering_dbscan_kdistance_elbows.csv",
+        index=False
+    )
+
     print("Detected k-distance bends:\n", elbow_table.to_string(index=False))
 
     baseline = dbscan_baseline(prep)
-    print("Baseline (eps=0.5, min_samples=5):\n", baseline.iloc[0].to_string())
 
-    eps_grid = dbscan_eps_grid(elbows, n_eps)
-    cells_a = {(mt, float(e)): ms_list for mt, grid in eps_grid.items() for e in grid}
-    res_a = dbscan_run_cells(prep, cells_a, "A", time_budget_s)
-    res_a.to_csv(TABLES_DIR / "clustering_dbscan_search_A.csv", index=False)
+    print(
+        "Baseline (eps=0.5, min_samples=5):\n",
+        baseline.iloc[0].to_string()
+    )
 
-    cells_b = dbscan_refine_cells(res_a, ms_list, top, n_refine_eps)
-    res_b = dbscan_run_cells(prep, cells_b, "B", time_budget_s) if cells_b else pd.DataFrame()
+    cells_a = {
+        (metric, float(eps)): ms_list
+        for metric, grid in EPS_GRID.items()
+        for eps in grid
+    }
 
-    runs = pd.concat([res_a, res_b], ignore_index=True)
-    runs.to_csv(TABLES_DIR / "clustering_dbscan_search_runs.csv", index=False)
+    res_a = dbscan_run_cells(
+        prep,
+        cells_a,
+        "A",
+        time_budget_s
+    )
+
+    if res_a.empty:
+        raise RuntimeError("No Stage A configurations were evaluated.")
+
+    res_a.to_csv(
+        TABLES_DIR / "clustering_dbscan_search_A.csv",
+        index=False
+    )
+
+    cells_b = dbscan_refine_cells(res_a)
+
+    res_b = (
+        dbscan_run_cells(
+            prep,
+            cells_b,
+            "B",
+            time_budget_s
+        )
+        if cells_b else pd.DataFrame()
+    )
+
+    if not res_b.empty:
+        res_b.to_csv(
+            TABLES_DIR / "clustering_dbscan_search_B.csv",
+            index=False
+        )
+
+    runs = pd.concat(
+        [res_a, res_b],
+        ignore_index=True
+    )
+
+    runs.to_csv(
+        TABLES_DIR / "clustering_dbscan_search_runs.csv",
+        index=False
+    )
+
+    valid_runs = (
+        runs[runs["valid"]]
+        .dropna(subset=["silhouette"])
+        .sort_values(
+            ["silhouette", "davies_bouldin"],
+            ascending=[False, True]
+        )
+    )
+
+    valid_runs.to_csv(
+        TABLES_DIR / "clustering_dbscan_valid_runs.csv",
+        index=False
+    )
+
+    print("Total configurations evaluated:", len(runs))
+    print("Valid configurations:", len(valid_runs))
+    print("Top 20 configurations:\n", valid_runs.head(20).to_string(index=False))
+
     dbscan_plot_heatmaps(runs)
 
     best = dbscan_select(runs, 1)
@@ -412,8 +485,20 @@ def dbscan_run_all(df, n_eps=N_EPS, min_samples_list=None, top=5, n_refine_eps=1
     with open(TABLES_DIR / "clustering_dbscan_best_params.json", "w") as f:
         json.dump({"best": {"metric": best["Metric"], "eps": float(best["eps"]),
                             "min_samples": int(best["min_samples"])},
-                   "search_space": {"min_samples": ms_list, "metrics": list(METRICS), "n_eps_stage_A": n_eps,
-                                    "eps_range": "0.5 x lowest to 2 x highest k-distance bend, per metric"},
+                   "search_space": {
+                                 "min_samples": ms_list,
+                                 "metrics": list(METRICS),
+                                 "eps_grid": EPS_GRID,
+                                 "stage_A_configurations": len(res_a),
+                                 "stage_B_configurations": len(res_b),
+                                 "total_configurations": len(runs),
+                                 "valid_configurations": len(valid_runs),
+                                 "refinement": {
+                                 "selection": "Best valid configuration per metric",
+                                 "eps_offsets": [-0.04, -0.02, 0.02, 0.04],
+                                 "min_samples_offsets": [-50, -25, 0, 25, 50]
+                                }
+},
                    "selection_rule": {"valid_clusters": [MIN_CLUSTERS, MAX_CLUSTERS],
                                       "max_noise_pct": MAX_NOISE_PCT,
                                       "max_largest_cluster_share_pct": MAX_LARGEST_SHARE_PCT,
